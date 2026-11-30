@@ -32,7 +32,8 @@ namespace CashReaper
         {
             Points = 0,
             PricePercent = 1,
-            DepositPercent = 2
+            DepositPercent = 2,
+            SignalCandleRisk = 3
         }
 
         public enum SeriesMode
@@ -226,7 +227,7 @@ namespace CashReaper
         public decimal MinimumIntrabarDeltaRecovery { get; set; } = 0.05m;
 
         [Display(GroupName = "08. TP/SL", Name = "TP/SL mode", Order = 250)]
-        public ProtectionMode ProtectionCalculationMode { get; set; } = ProtectionMode.Points;
+        public ProtectionMode ProtectionCalculationMode { get; set; } = ProtectionMode.SignalCandleRisk;
 
         [Display(GroupName = "08. TP/SL", Name = "Use TP/SL orders", Description = "When disabled, opposite body engulfing closes the position and may open the opposite direction after the close fill. MACD filters entries only.", Order = 251)]
         public bool UseProtectiveOrders { get; set; } = true;
@@ -263,6 +264,12 @@ namespace CashReaper
 
         [Display(GroupName = "08. TP/SL", Name = "Stop loss points", Order = 270)]
         public decimal StopLossPoints { get; set; } = 0.2m;
+
+        [Display(GroupName = "08. TP/SL", Name = "Signal candle stop offset (price points)", Description = "Signal candle risk mode: stop below the signal bar low for a buy, above its high for a sell. 1.00 is 100 ticks when TickSize is 0.01.", Order = 2701)]
+        public decimal SignalCandleStopOffsetPoints { get; set; } = 1m;
+
+        [Display(GroupName = "08. TP/SL", Name = "Take profit / stop risk ratio", Description = "Signal candle risk mode: target distance from the actual entry fill is this multiple of the distance to the signal-candle stop. Example: 1.5 means 1.5:1 before slippage and fees.", Order = 2702)]
+        public decimal TakeProfitRiskMultiplier { get; set; } = 1.5m;
 
         [Display(GroupName = "08. TP/SL", Name = "Move stop to breakeven", Order = 271)]
         public bool BreakEvenEnabled { get; set; } = false;
@@ -388,6 +395,8 @@ namespace CashReaper
         private decimal _activeVolume;
         private decimal _entryBasePrice;
         private decimal _entryExecutionPrice;
+        private decimal _signalStopPrice;
+        private decimal _activeRiskMultiplier;
         private decimal _bestFavorablePrice;
         private bool _stopModificationPending;
         private decimal _requestedStopPrice;
@@ -507,7 +516,7 @@ namespace CashReaper
             RecordTradeEvent("signal_mode", Math.Max(0, CurrentBar - 1), "", true,
                 $"macd_filter={UseMacdFilter}; macd_fast={FastPeriod}; macd_slow={SlowPeriod}; macd_signal={SignalPeriod}; macd_source=Close; macd_min_abs_difference={MinimumMacdDifferenceAbs}; one_entry_per_macd_crossing={OneEntryPerMacdCrossing}; imbalance_filter={UseImbalanceFilter}; imbalance_threshold_pct={MinimumImbalancePercent}; delta_filter={UseDeltaFilter}; delta_threshold_pct={MinimumDirectionalDeltaPercent}; absolute_delta_filter={UseAbsoluteDeltaFilter}; absolute_delta_threshold={MinimumAbsoluteDirectionalDelta}; absolute_delta_maximum={MaximumAbsoluteDirectionalDelta}; delta_recovery_filter={UseDeltaRecoveryFilter}; delta_recovery_minimum={MinimumIntrabarDeltaRecovery}; delta_rule=directional_strictly_greater; notifications={ShowNotifications}; session_hours={UseSessionHours}/{SessionOpenHour}:{SessionOpenMinute}-{SessionCloseHour}:{SessionCloseMinute}; flatten_session={CloseBeforeSessionEnd}; flatten_pause={CloseBeforeTradingPause}; chart_gmt_offset={ChartTimeGmtOffsetHours}; robot_gmt_offset={RobotTimeGmtOffsetHours}; " +
                 $"breakeven={BreakEvenEnabled}/{BreakEvenTriggerPoints}/{BreakEvenOffsetPoints}; trailing={TrailingMode}/{TrailingDistancePoints}; " +
-                $"reversal_mode={!UseProtectiveOrders}; tp_sl_orders={UseProtectiveOrders}; risk_sizing={RiskSizingEnabled}; series_sizing={SeriesSizingEnabled}", 0m);
+                $"reversal_mode={!UseProtectiveOrders}; tp_sl_orders={UseProtectiveOrders}; protection_mode={ProtectionCalculationMode}; signal_stop_offset={SignalCandleStopOffsetPoints}; take_risk_multiplier={TakeProfitRiskMultiplier}; risk_sizing={RiskSizingEnabled}; series_sizing={SeriesSizingEnabled}", 0m);
 
             if (CurrentBar > 0)
                 EnforceSchedule(GetRobotTimeFromChartTime(GetCandle(CurrentBar - 1).LastTime));
@@ -1263,9 +1272,39 @@ namespace CashReaper
 
             _entryDirection = direction;
             _entryBasePrice = signalCandle.Close;
+            _signalStopPrice = 0m;
+            _activeRiskMultiplier = 0m;
+            if (UseProtectiveOrders && ProtectionCalculationMode == ProtectionMode.SignalCandleRisk)
+            {
+                if (TickSize <= 0 || SignalCandleStopOffsetPoints <= 0 || TakeProfitRiskMultiplier <= 0)
+                {
+                    RecordTradeEvent("entry_blocked", bar, direction.ToString(), false,
+                        "invalid_signal_candle_protection_settings", 0m);
+                    ShowStrategyNotification($"{GetInstanceLabel()}: проверь размер тика, отступ стопа и множитель тейка; вход запрещён.");
+                    return;
+                }
+
+                var stop = direction == OrderDirections.Buy
+                    ? signalCandle.Low - SignalCandleStopOffsetPoints
+                    : signalCandle.High + SignalCandleStopOffsetPoints;
+                _signalStopPrice = direction == OrderDirections.Buy
+                    ? Math.Floor(stop / TickSize) * TickSize
+                    : Math.Ceiling(stop / TickSize) * TickSize;
+                _activeRiskMultiplier = TakeProfitRiskMultiplier;
+                if (_signalStopPrice <= 0 || (direction == OrderDirections.Buy
+                        ? _signalStopPrice >= _entryBasePrice
+                        : _signalStopPrice <= _entryBasePrice))
+                {
+                    RecordTradeEvent("entry_blocked", bar, direction.ToString(), false,
+                        "signal_candle_stop_not_beyond_signal_close", 0m);
+                    return;
+                }
+            }
             // The signal close is only a sizing estimate. Live TP/SL prices are set
             // after the market entry has actually filled.
-            var stopDistance = CalculateStopLossDistance(_entryBasePrice, Volume);
+            var stopDistance = UseProtectiveOrders && ProtectionCalculationMode == ProtectionMode.SignalCandleRisk
+                ? Math.Abs(_entryBasePrice - _signalStopPrice)
+                : CalculateStopLossDistance(_entryBasePrice, Volume);
             _activeVolume = CalculateOrderVolume(stopDistance);
             _takeProfitPrice = 0m;
             _stopLossPrice = 0m;
@@ -1279,14 +1318,17 @@ namespace CashReaper
                 $"TP/SL={(UseProtectiveOrders ? "from actual fill" : "off")}; " +
                 $"TPPoints={TakeProfitPoints}; " +
                 $"SLPoints={StopLossPoints}; " +
-                $"ProtectionMode={ProtectionCalculationMode}; " +
+                $"ProtectionMode={ProtectionCalculationMode}; SignalStop={_signalStopPrice}; RiskMultiplier={_activeRiskMultiplier}; " +
                 $"SeriesStep={_lossSeriesStep}";
 
             ShowStrategyNotification(message);
             // Paint only a closed bar that passed the active entry filters. A colored
             // bar is a signal, not a confirmation that the order was filled.
             _entrySignalBars[bar] = direction == OrderDirections.Buy ? Colors.LimeGreen : Colors.DodgerBlue;
-            RecordSignal(bar, signalName, signalCandle.Close, diff, _activeVolume, "signal");
+            var signalReason = ProtectionCalculationMode == ProtectionMode.SignalCandleRisk && UseProtectiveOrders
+                ? $"signal; signal_stop={_signalStopPrice}; stop_offset={SignalCandleStopOffsetPoints}; risk_multiplier={_activeRiskMultiplier}"
+                : "signal";
+            RecordSignal(bar, signalName, signalCandle.Close, diff, _activeVolume, signalReason);
 
             if (!TradingEnabled)
             {
@@ -1476,11 +1518,17 @@ namespace CashReaper
                 return;
 
             _bestFavorablePrice = _entryExecutionPrice;
-            CalculateProtectionPrices(_entryExecutionPrice, _entryDirection, Math.Abs(activePosition));
-
             _tradeState = TradeState.PositionOpen;
             _lastKnownPosition = activePosition;
-            RecordTradeEvent("entry_filled", _lastProcessedSignalBar, _entryDirection.ToString(), true, "position_open", Math.Abs(activePosition));
+            if (UseProtectiveOrders && !CalculateProtectionPrices(_entryExecutionPrice, _entryDirection, Math.Abs(activePosition)))
+            {
+                BlockTradingForManualReview("нельзя выставить стоп от сигнальной свечи: цена входа пересекла уровень стопа или данные сигнала потеряны");
+                EmergencyFlattenPosition("signal_candle_stop_invalid_after_fill");
+                return;
+            }
+            RecordTradeEvent("entry_filled", _lastProcessedSignalBar, _entryDirection.ToString(), true,
+                $"position_open; stop={_stopLossPrice}; take={_takeProfitPrice}; risk_multiplier={_activeRiskMultiplier}",
+                Math.Abs(activePosition));
 
             if (OneEntryPerMacdCrossing && _pendingEntryMacdCrossBar >= 0)
             {
@@ -1618,7 +1666,11 @@ namespace CashReaper
                 ? OrderDirections.Buy
                 : OrderDirections.Sell;
 
-            CalculateProtectionPrices(_entryExecutionPrice, _entryDirection, _activeVolume);
+            if (!CalculateProtectionPrices(_entryExecutionPrice, _entryDirection, _activeVolume))
+            {
+                BlockTradingForManualReview("после перезапуска нельзя восстановить исходную сигнальную свечу; проверьте позицию и защитные заявки вручную");
+                return;
+            }
 
             ShowStrategyNotification(
                 $"{GetInstanceLabel()}: восстановление сопровождения открытой позиции. EntryPrice={_entryExecutionPrice}; TP={_takeProfitPrice}; SL={_stopLossPrice}");
@@ -1692,7 +1744,11 @@ namespace CashReaper
                         _entryBasePrice = _entryExecutionPrice;
                         _bestFavorablePrice = _entryExecutionPrice;
                         _activeVolume = Math.Abs(GetActivePosition());
-                        CalculateProtectionPrices(_entryExecutionPrice, _entryDirection, _activeVolume);
+                        if (!CalculateProtectionPrices(_entryExecutionPrice, _entryDirection, _activeVolume))
+                        {
+                            BlockTradingForManualReview("нет уровня стопа исходной сигнальной свечи; проверьте позицию и защитные заявки вручную");
+                            return;
+                        }
                         PlaceProtectiveOrders();
                         return;
                     }
@@ -1811,8 +1867,25 @@ namespace CashReaper
                 _lossSeriesStep = Math.Min(Math.Max(MaxSeriesStep, 1), _lossSeriesStep + 1);
         }
 
-        private void CalculateProtectionPrices(decimal basePrice, OrderDirections direction, decimal orderVolume)
+        private bool CalculateProtectionPrices(decimal basePrice, OrderDirections direction, decimal orderVolume)
         {
+            if (ProtectionCalculationMode == ProtectionMode.SignalCandleRisk)
+            {
+                if (_signalStopPrice <= 0 || _activeRiskMultiplier <= 0 || TickSize <= 0 ||
+                    (direction == OrderDirections.Buy ? _signalStopPrice >= basePrice : _signalStopPrice <= basePrice))
+                    return false;
+
+                _stopLossPrice = _signalStopPrice;
+                var riskDistance = Math.Abs(basePrice - _stopLossPrice);
+                var target = direction == OrderDirections.Buy
+                    ? basePrice + riskDistance * _activeRiskMultiplier
+                    : basePrice - riskDistance * _activeRiskMultiplier;
+                _takeProfitPrice = direction == OrderDirections.Buy
+                    ? Math.Ceiling(target / TickSize) * TickSize
+                    : Math.Floor(target / TickSize) * TickSize;
+                return _takeProfitPrice > 0;
+            }
+
             var takeDistance = CalculateTakeProfitDistance(basePrice, orderVolume);
             var stopDistance = CalculateStopLossDistance(basePrice, orderVolume);
 
@@ -1836,6 +1909,7 @@ namespace CashReaper
                     ? Math.Ceiling(_takeProfitPrice / TickSize) * TickSize
                     : Math.Floor(_takeProfitPrice / TickSize) * TickSize;
             }
+            return true;
         }
 
         private void UpdateDynamicStop(decimal marketPrice, int closedBar, bool newClosedBar)
@@ -2410,6 +2484,8 @@ namespace CashReaper
             _takeProfitPrice = 0;
             _stopLossPrice = 0;
             _entryExecutionPrice = 0;
+            _signalStopPrice = 0;
+            _activeRiskMultiplier = 0;
             _exitFillObserved = false;
             _bestFavorablePrice = 0;
             _stopModificationPending = false;
