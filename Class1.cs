@@ -265,8 +265,8 @@ namespace CashReaper
         [Display(GroupName = "08. TP/SL", Name = "Stop loss points", Order = 270)]
         public decimal StopLossPoints { get; set; } = 0.2m;
 
-        [Display(GroupName = "08. TP/SL", Name = "Signal candle stop offset (price points)", Description = "Signal candle risk mode: stop below the signal bar low for a buy, above its high for a sell. 1.00 is 100 ticks when TickSize is 0.01.", Order = 2701)]
-        public decimal SignalCandleStopOffsetPoints { get; set; } = 1m;
+        [Display(GroupName = "08. TP/SL", Name = "Signal candle stop offset (ticks)", Description = "Signal candle risk mode: stop this many minimum price increments below the signal bar low for a buy, or above its high for a sell. 1 tick is 0.01 when TickSize is 0.01.", Order = 2701)]
+        public int SignalCandleStopOffsetTicks { get; set; } = 1;
 
         [Display(GroupName = "08. TP/SL", Name = "Take profit / stop risk ratio", Description = "Signal candle risk mode: target distance from the actual entry fill is this multiple of the distance to the signal-candle stop. Example: 1.5 means 1.5:1 before slippage and fees.", Order = 2702)]
         public decimal TakeProfitRiskMultiplier { get; set; } = 1.5m;
@@ -516,7 +516,7 @@ namespace CashReaper
             RecordTradeEvent("signal_mode", Math.Max(0, CurrentBar - 1), "", true,
                 $"macd_filter={UseMacdFilter}; macd_fast={FastPeriod}; macd_slow={SlowPeriod}; macd_signal={SignalPeriod}; macd_source=Close; macd_min_abs_difference={MinimumMacdDifferenceAbs}; one_entry_per_macd_crossing={OneEntryPerMacdCrossing}; imbalance_filter={UseImbalanceFilter}; imbalance_threshold_pct={MinimumImbalancePercent}; delta_filter={UseDeltaFilter}; delta_threshold_pct={MinimumDirectionalDeltaPercent}; absolute_delta_filter={UseAbsoluteDeltaFilter}; absolute_delta_threshold={MinimumAbsoluteDirectionalDelta}; absolute_delta_maximum={MaximumAbsoluteDirectionalDelta}; delta_recovery_filter={UseDeltaRecoveryFilter}; delta_recovery_minimum={MinimumIntrabarDeltaRecovery}; delta_rule=directional_strictly_greater; notifications={ShowNotifications}; session_hours={UseSessionHours}/{SessionOpenHour}:{SessionOpenMinute}-{SessionCloseHour}:{SessionCloseMinute}; flatten_session={CloseBeforeSessionEnd}; flatten_pause={CloseBeforeTradingPause}; chart_gmt_offset={ChartTimeGmtOffsetHours}; robot_gmt_offset={RobotTimeGmtOffsetHours}; " +
                 $"breakeven={BreakEvenEnabled}/{BreakEvenTriggerPoints}/{BreakEvenOffsetPoints}; trailing={TrailingMode}/{TrailingDistancePoints}; " +
-                $"reversal_mode={!UseProtectiveOrders}; tp_sl_orders={UseProtectiveOrders}; protection_mode={ProtectionCalculationMode}; signal_stop_offset={SignalCandleStopOffsetPoints}; take_risk_multiplier={TakeProfitRiskMultiplier}; risk_sizing={RiskSizingEnabled}; series_sizing={SeriesSizingEnabled}", 0m);
+                $"reversal_mode={!UseProtectiveOrders}; tp_sl_orders={UseProtectiveOrders}; protection_mode={ProtectionCalculationMode}; signal_stop_offset_ticks={SignalCandleStopOffsetTicks}; take_risk_multiplier={TakeProfitRiskMultiplier}; risk_sizing={RiskSizingEnabled}; series_sizing={SeriesSizingEnabled}", 0m);
 
             if (CurrentBar > 0)
                 EnforceSchedule(GetRobotTimeFromChartTime(GetCandle(CurrentBar - 1).LastTime));
@@ -1276,7 +1276,7 @@ namespace CashReaper
             _activeRiskMultiplier = 0m;
             if (UseProtectiveOrders && ProtectionCalculationMode == ProtectionMode.SignalCandleRisk)
             {
-                if (TickSize <= 0 || SignalCandleStopOffsetPoints <= 0 || TakeProfitRiskMultiplier <= 0)
+                if (TickSize <= 0 || SignalCandleStopOffsetTicks <= 0 || TakeProfitRiskMultiplier <= 0)
                 {
                     RecordTradeEvent("entry_blocked", bar, direction.ToString(), false,
                         "invalid_signal_candle_protection_settings", 0m);
@@ -1285,8 +1285,8 @@ namespace CashReaper
                 }
 
                 var stop = direction == OrderDirections.Buy
-                    ? signalCandle.Low - SignalCandleStopOffsetPoints
-                    : signalCandle.High + SignalCandleStopOffsetPoints;
+                    ? signalCandle.Low - TickSize * SignalCandleStopOffsetTicks
+                    : signalCandle.High + TickSize * SignalCandleStopOffsetTicks;
                 _signalStopPrice = direction == OrderDirections.Buy
                     ? Math.Floor(stop / TickSize) * TickSize
                     : Math.Ceiling(stop / TickSize) * TickSize;
@@ -1326,7 +1326,7 @@ namespace CashReaper
             // bar is a signal, not a confirmation that the order was filled.
             _entrySignalBars[bar] = direction == OrderDirections.Buy ? Colors.LimeGreen : Colors.DodgerBlue;
             var signalReason = ProtectionCalculationMode == ProtectionMode.SignalCandleRisk && UseProtectiveOrders
-                ? $"signal; signal_stop={_signalStopPrice}; stop_offset={SignalCandleStopOffsetPoints}; risk_multiplier={_activeRiskMultiplier}"
+                ? $"signal; signal_stop={_signalStopPrice}; stop_offset_ticks={SignalCandleStopOffsetTicks}; risk_multiplier={_activeRiskMultiplier}"
                 : "signal";
             RecordSignal(bar, signalName, signalCandle.Close, diff, _activeVolume, signalReason);
 
