@@ -410,6 +410,11 @@ namespace CashReaper
         // Keep IDs for the entire run; clearing them on a trade close would replay fills.
         private readonly HashSet<string> _processedTradeIds = new HashSet<string>(StringComparer.Ordinal);
         private bool _safetyBlocked;
+        // The account position may lag behind CurrentPosition inside OnNewMyTrade.
+        // Keep the reversal signal until a later ATAS callback confirms the account is flat.
+        private bool _reversalEntryPending;
+        private int _reversalEntryBar = -1;
+        private OrderDirections _reversalEntryDirection;
         private int _lossSeriesStep;
         private readonly List<string> _marketEventBuffer = new List<string>(512);
         private long _marketEventSequence;
@@ -440,6 +445,8 @@ namespace CashReaper
         {
             _processedTradeIds.Clear();
             _safetyBlocked = false;
+            _reversalEntryPending = false;
+            _reversalEntryBar = -1;
             if (TradingManager?.MyTrades != null)
             {
                 foreach (var oldTrade in TradingManager.MyTrades)
@@ -526,6 +533,7 @@ namespace CashReaper
         {
             FlushMarketEventBuffer();
             _reversalPending = false;
+            _reversalEntryPending = false;
 
             if (GetActivePosition() == 0)
             {
@@ -711,6 +719,14 @@ namespace CashReaper
             var signalBar = bar - 1;
             FinalizeMacdThrough(signalBar);
             UpdateDynamicStop(candle.Close, signalBar, signalBar > _lastProcessedSignalBar);
+
+            // Never submit the reverse entry from the closing fill callback: ATAS can
+            // update TradingManager.Position only after that callback has returned.
+            if (TryPendingReversalEntry(signalBar))
+            {
+                _lastProcessedSignalBar = Math.Max(_lastProcessedSignalBar, signalBar);
+                return;
+            }
 
             if (signalBar <= _lastProcessedSignalBar)
                 return;
@@ -1430,10 +1446,81 @@ namespace CashReaper
                 return;
             }
 
-            RecordTradeEvent("reversal_entry_requested", signalBar, direction.ToString(), true,
-                "close_fill_confirmed", 0m);
+            _reversalEntryDirection = direction;
+            _reversalEntryBar = signalBar;
+            _reversalEntryPending = true;
+            RecordTradeEvent("reversal_entry_waiting_for_account", signalBar, direction.ToString(), true,
+                "close_fill_confirmed; waiting_for_account_flat", 0m);
+        }
+
+        private bool TryPendingReversalEntry(int signalBar)
+        {
+            if (!_reversalEntryPending)
+                return false;
+
+            var direction = _reversalEntryDirection;
+            var entryBar = _reversalEntryBar;
+            var accountPosition = TradingManager?.Position?.Volume ?? 0m;
+
+            if (_safetyBlocked || CurrentPosition != 0 || TradingManager == null)
+            {
+                _reversalEntryPending = false;
+                BlockTradingForManualReview("позиция изменилась во время ожидания переворота; сверьте счёт и заявки");
+                return true;
+            }
+
+            // A mismatch is expected briefly after the closing MyTrade. Never bypass
+            // it or send a market order until both positions are confirmed flat.
+            if (accountPosition != 0m)
+            {
+                if (signalBar > entryBar + 1)
+                {
+                    _reversalEntryPending = false;
+                    BlockTradingForManualReview($"после закрытия по поглощению позиция стратегии 0 не совпадает с позицией счёта {accountPosition}; нужна ручная сверка");
+                }
+                return true;
+            }
+
+            // The closing order can also remain Active in the account snapshot
+            // until its terminal OnOrderChanged arrives. Do not race another order.
+            if (TradingManager.Orders != null)
+            {
+                foreach (var order in TradingManager.Orders)
+                {
+                    if (order == null || order.State != OrderStates.Active)
+                        continue;
+
+                    if (signalBar > entryBar + 1)
+                    {
+                        _reversalEntryPending = false;
+                        BlockTradingForManualReview("после закрытия по поглощению на счёте осталась активная заявка; нужна ручная сверка");
+                    }
+                    return true;
+                }
+            }
+
+            _reversalEntryPending = false;
+            _reversalEntryBar = -1;
+            if (signalBar > entryBar + 1 || !TradingEnabled || UseProtectiveOrders ||
+                _scheduleClosing || _accountStopClosing ||
+                _pendingCancelTakeProfitOrder != null || _pendingCancelStopLossOrder != null ||
+                !CheckAccountLimits(entryBar) ||
+                !IsWeekendTradingAllowed(CurrentBar - 1) || !IsTradingTimeAllowed(CurrentBar - 1))
+            {
+                RecordTradeEvent("reversal_entry_blocked", entryBar, direction.ToString(), false,
+                    "signal_expired_or_trading_conditions_changed", 0m);
+                return true;
+            }
+
+            if (!CheckAccountStateForNewEntry())
+                return true;
+
+            RecordTradeEvent("reversal_entry_requested", entryBar, direction.ToString(), true,
+                "account_flat_confirmed", 0m);
+            _lastProcessedSignalBar = Math.Max(_lastProcessedSignalBar, signalBar);
             ProcessSignal(direction, direction == OrderDirections.Buy ? "LONG" : "SHORT",
-                signalBar, _difference[signalBar]);
+                entryBar, _difference[entryBar]);
+            return true;
         }
 
         private void SendEntryOrder(OrderDirections direction)
