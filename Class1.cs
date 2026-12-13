@@ -223,6 +223,9 @@ namespace CashReaper
         [Display(GroupName = "06. Signal", Name = "One entry per MACD difference crossing", Description = "Разрешает не более одного исполненного входа в каждом направлении после соответствующего пересечения разницы MACD через ноль. Действует независимо от Use MACD filter.", Order = 25)]
         public bool OneEntryPerMacdCrossing { get; set; } = false;
 
+        [Display(GroupName = "06. Signal", Name = "Use engulfing edge zero filter", Description = "Разрешает вход только если на закрытой свече поглощения Ask=0 на минимуме для продажи или Bid=0 на максимуме для покупки, а встречный объём на этом уровне больше нуля. Без кластерных данных вход запрещён; закрытие позиции по обратному поглощению не меняется.", Order = 26)]
+        public bool UseEngulfingEdgeZeroFilter { get; set; } = false;
+
         [Display(GroupName = "06. Signal", Name = "Use imbalance filter", Description = "Требует направленный диагональный имбаланс на закрытой сигнальной свече. При отсутствии данных кластеров вход блокируется.", Order = 30)]
         public bool UseImbalanceFilter { get; set; } = false;
 
@@ -542,7 +545,7 @@ namespace CashReaper
                 0m);
 
             RecordTradeEvent("signal_mode", Math.Max(0, CurrentBar - 1), "", true,
-                $"macd_filter={UseMacdFilter}; macd_fast={FastPeriod}; macd_slow={SlowPeriod}; macd_signal={SignalPeriod}; macd_source=Close; macd_min_abs_difference={MinimumMacdDifferenceAbs}; one_entry_per_macd_crossing={OneEntryPerMacdCrossing}; imbalance_filter={UseImbalanceFilter}; imbalance_threshold_pct={MinimumImbalancePercent}; delta_filter={UseDeltaFilter}; delta_threshold_pct={MinimumDirectionalDeltaPercent}; absolute_delta_filter={UseAbsoluteDeltaFilter}; absolute_delta_threshold={MinimumAbsoluteDirectionalDelta}; absolute_delta_maximum={MaximumAbsoluteDirectionalDelta}; delta_recovery_filter={UseDeltaRecoveryFilter}; delta_recovery_minimum={MinimumIntrabarDeltaRecovery}; delta_rule=directional_strictly_greater; notifications={ShowNotifications}; session_hours={UseSessionHours}/{SessionOpenHour}:{SessionOpenMinute}-{SessionCloseHour}:{SessionCloseMinute}; flatten_session={CloseBeforeSessionEnd}; flatten_pause={CloseBeforeTradingPause}; chart_gmt_offset={ChartTimeGmtOffsetHours}; robot_gmt_offset={RobotTimeGmtOffsetHours}; " +
+                $"macd_filter={UseMacdFilter}; macd_fast={FastPeriod}; macd_slow={SlowPeriod}; macd_signal={SignalPeriod}; macd_source=Close; macd_min_abs_difference={MinimumMacdDifferenceAbs}; one_entry_per_macd_crossing={OneEntryPerMacdCrossing}; engulfing_edge_zero_filter={UseEngulfingEdgeZeroFilter}; imbalance_filter={UseImbalanceFilter}; imbalance_threshold_pct={MinimumImbalancePercent}; delta_filter={UseDeltaFilter}; delta_threshold_pct={MinimumDirectionalDeltaPercent}; absolute_delta_filter={UseAbsoluteDeltaFilter}; absolute_delta_threshold={MinimumAbsoluteDirectionalDelta}; absolute_delta_maximum={MaximumAbsoluteDirectionalDelta}; delta_recovery_filter={UseDeltaRecoveryFilter}; delta_recovery_minimum={MinimumIntrabarDeltaRecovery}; delta_rule=directional_strictly_greater; notifications={ShowNotifications}; session_hours={UseSessionHours}/{SessionOpenHour}:{SessionOpenMinute}-{SessionCloseHour}:{SessionCloseMinute}; flatten_session={CloseBeforeSessionEnd}; flatten_pause={CloseBeforeTradingPause}; chart_gmt_offset={ChartTimeGmtOffsetHours}; robot_gmt_offset={RobotTimeGmtOffsetHours}; " +
                 $"breakeven={BreakEvenEnabled}/{BreakEvenTriggerPoints}/{BreakEvenOffsetPoints}; trailing={TrailingMode}/{TrailingDistancePoints}; " +
                 $"reversal_mode={CloseOnOppositeEngulfing}; tp_sl_orders={UseProtectiveOrders}; protection_mode={ProtectionCalculationMode}; signal_stop_offset_ticks={SignalCandleStopOffsetTicks}; take_risk_multiplier={TakeProfitRiskMultiplier}; series_sizing={SeriesSizingEnabled}", 0m);
 
@@ -1224,6 +1227,11 @@ namespace CashReaper
                     RecordBarDecision(bar, current, previous, diff, engulf, "LONG", false, "macd_positive_cycle_unavailable");
                     return;
                 }
+                if (!PassesEngulfingEdgeZeroFilter(bar, OrderDirections.Buy))
+                {
+                    RecordBarDecision(bar, current, previous, diff, engulf, "LONG", false, "engulfing_edge_zero_filter");
+                    return;
+                }
                 if (!PassesDeltaFilter(bar, OrderDirections.Buy) ||
                     !PassesAbsoluteDeltaFilter(bar, OrderDirections.Buy))
                 {
@@ -1250,6 +1258,11 @@ namespace CashReaper
                 if (!CanEnterMacdCycle(OrderDirections.Sell, bar))
                 {
                     RecordBarDecision(bar, current, previous, diff, engulf, "SHORT", false, "macd_negative_cycle_unavailable");
+                    return;
+                }
+                if (!PassesEngulfingEdgeZeroFilter(bar, OrderDirections.Sell))
+                {
+                    RecordBarDecision(bar, current, previous, diff, engulf, "SHORT", false, "engulfing_edge_zero_filter");
                     return;
                 }
                 if (!PassesDeltaFilter(bar, OrderDirections.Sell) ||
@@ -1300,7 +1313,8 @@ namespace CashReaper
 
             if (!filtersChecked)
             {
-                if (!PassesDeltaFilter(bar, direction) || !PassesAbsoluteDeltaFilter(bar, direction) ||
+                if (!PassesEngulfingEdgeZeroFilter(bar, direction) ||
+                    !PassesDeltaFilter(bar, direction) || !PassesAbsoluteDeltaFilter(bar, direction) ||
                     !PassesDeltaRecoveryFilter(bar, direction) ||
                     !PassesImbalanceFilter(bar, direction))
                     return;
@@ -2986,6 +3000,57 @@ namespace CashReaper
 
             RecordTradeEvent("entry_blocked_absolute_delta", bar, direction.ToString(), false,
                 $"status={status}; directional_delta={directionalDelta}; threshold={MinimumAbsoluteDirectionalDelta}; maximum={MaximumAbsoluteDirectionalDelta}", 0m);
+            return false;
+        }
+
+        private bool PassesEngulfingEdgeZeroFilter(int bar, OrderDirections direction)
+        {
+            if (!UseEngulfingEdgeZeroFilter)
+                return true;
+
+            var status = "unavailable";
+            decimal? edgeBid = null;
+            decimal? edgeAsk = null;
+            decimal? edgePrice = null;
+            try
+            {
+                if (bar >= 0 && bar < CurrentBar)
+                {
+                    var candle = GetCandle(bar);
+                    edgePrice = direction == OrderDirections.Buy ? candle.High : candle.Low;
+                    status = "no_footprint_data";
+                    var levelCount = 0;
+                    foreach (var level in candle.GetAllPriceLevels())
+                    {
+                        if (level == null)
+                            continue;
+
+                        levelCount++;
+                        if (level.Price != edgePrice.Value)
+                            continue;
+
+                        edgeBid = level.Bid;
+                        edgeAsk = level.Ask;
+                        status = "edge_zero_not_found";
+                        if (direction == OrderDirections.Buy
+                            ? edgeBid.Value == 0m && edgeAsk.Value > 0m
+                            : edgeAsk.Value == 0m && edgeBid.Value > 0m)
+                            return true;
+
+                        break;
+                    }
+
+                    if (levelCount > 0 && !edgeBid.HasValue)
+                        status = "extreme_level_missing";
+                }
+            }
+            catch (Exception ex)
+            {
+                status = "read_error:" + ex.GetType().Name;
+            }
+
+            RecordTradeEvent("entry_blocked_edge_zero", bar, direction.ToString(), false,
+                $"status={status}; edge_price={edgePrice}; bid={edgeBid}; ask={edgeAsk}", 0m);
             return false;
         }
 
