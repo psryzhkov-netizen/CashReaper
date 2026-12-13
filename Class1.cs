@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 using System.IO;
@@ -28,6 +29,7 @@ namespace CashReaper
             Loss
         }
 
+        // Kept only to read settings saved by older strategy versions.
         public enum ProtectionMode
         {
             Points = 0,
@@ -61,259 +63,273 @@ namespace CashReaper
             ClosedBar = 2
         }
 
-        [Display(GroupName = "01. Trading", Name = "Enable trading", Order = 10)]
+        [Display(GroupName = "01. Trading", Name = "Enable trading", Description = "Разрешает отправку новых торговых заявок. Не отменяет уже открытую позицию и заявки.", Order = 10)]
         public bool TradingEnabled { get; set; } = true;
 
-        [Display(GroupName = "02. Replay and diagnostics", Name = "Market Replay mode", Order = 20)]
+        [Display(GroupName = "02. Replay and diagnostics", Name = "Market Replay mode", Description = "Включает особенности учёта позиции при Market Replay. Не выбирает счёт и не запускает Replay.", Order = 10)]
         public bool MarketReplayMode { get; set; } = true;
 
-        [Display(GroupName = "02. Replay and diagnostics", Name = "Collect CSV statistics", Order = 30)]
+        [Display(GroupName = "02. Replay and diagnostics", Name = "Collect CSV statistics", Description = "Записывает статистику баров, сигналов, заявок и сделок в CSV-файл.", Order = 20)]
         public bool StatisticsCollectorEnabled { get; set; } = true;
 
-        [Display(GroupName = "02. Replay and diagnostics", Name = "Collect signal footprints", Description = "Record Bid/Ask at every price level of an engulfing signal bar for offline imbalance analysis. Does not affect orders.", Order = 31)]
+        [Display(GroupName = "02. Replay and diagnostics", Name = "Collect signal footprints", Description = "Записывает Bid и Ask по ценовым уровням сигнальной свечи для анализа имбаланса. На заявки не влияет.", Order = 30)]
         public bool FootprintCollectorEnabled { get; set; } = false;
 
-        [Display(GroupName = "02. Replay and diagnostics", Name = "Collect replay ticks", Description = "Record each OnNewTrade print for offline replay. Enable only for a diagnostic Market Replay; this can create a large CSV file.", Order = 32)]
+        [Display(GroupName = "02. Replay and diagnostics", Name = "Collect replay ticks", Description = "Записывает каждый биржевой тик для диагностики Replay. Файл может быстро вырасти.", Order = 40)]
         public bool TickCollectorEnabled { get; set; } = false;
 
-        [Display(GroupName = "02. Replay and diagnostics", Name = "Collect Level 2 updates", Description = "Record the initial order-book snapshot and subsequent MarketDepthChanged updates in the same ordered market-event log as trades. Use only for a short diagnostic replay first.", Order = 33)]
+        [Display(GroupName = "02. Replay and diagnostics", Name = "Collect Level 2 updates", Description = "Записывает снимок стакана и обновления Level 2. Используйте для короткой диагностической проверки.", Order = 50)]
         public bool DepthCollectorEnabled { get; set; } = false;
 
-        [Display(GroupName = "02. Replay and diagnostics", Name = "Show CashReaper notifications", Description = "Show popup notifications from this strategy, including warnings. Does not change order handling or CSV statistics.", Order = 39)]
+        [Display(GroupName = "02. Replay and diagnostics", Name = "Show CashReaper notifications", Description = "Показывает всплывающие сообщения робота, включая предупреждения. На заявки и CSV не влияет.", Order = 60)]
         public bool ShowNotifications { get; set; } = false;
 
-        [Display(GroupName = "02. Replay and diagnostics", Name = "Debug notifications", Order = 40)]
+        [Display(GroupName = "02. Replay and diagnostics", Name = "Debug notifications", Description = "Добавляет подробные диагностические сообщения, если показ уведомлений включён.", Order = 70)]
         public bool DebugMode { get; set; } = true;
 
-        [Display(GroupName = "03. Recovery", Name = "Auto recovery", Order = 50)]
+        [Display(GroupName = "03. Recovery", Name = "Auto recovery", Description = "Разрешает автоматическое восстановление после временных расхождений состояния; опасные расхождения требуют ручной проверки.", Order = 10)]
         public bool AutoRecoveryEnabled { get; set; } = true;
 
-        [Display(GroupName = "03. Recovery", Name = "Skip old signal on start", Order = 60)]
+        [Display(GroupName = "03. Recovery", Name = "Skip old signal on start", Description = "При запуске пропускает старый сигнал, чтобы не открыть сделку задним числом.", Order = 20)]
         public bool SkipOldSignalOnStart { get; set; } = true;
 
-        [Display(GroupName = "03. Recovery", Name = "Restore TP/SL on start", Order = 70)]
+        [Display(GroupName = "03. Recovery", Name = "Restore TP/SL on start", Description = "При запуске пытается восстановить защитные заявки для открытой позиции, только если TP/SL включены и данные позволяют это сделать.", Order = 30)]
         public bool RestoreProtectiveOrdersOnStart { get; set; } = true;
 
-        [Display(GroupName = "04. Time filter", Name = "Use trading pause", Order = 80)]
+        [Display(GroupName = "04. Time filter", Name = "Use trading pause", Description = "Запрещает новые входы на время указанной торговой паузы.", Order = 30)]
         public bool TradingTimeLimitEnabled { get; set; } = false;
 
-        [Display(GroupName = "04. Time filter", Name = "Close before trading pause", Description = "One minute before Pause start, cancel entries, close this strategy's position and block entries until Pause end. Requires Use trading pause.", Order = 85)]
+        [Display(GroupName = "04. Time filter", Name = "Close before trading pause", Description = "За минуту до начала паузы отменяет входные заявки и закрывает позицию CashReaper. Требует включённой паузы; от TP/SL не зависит.", Order = 31)]
         public bool CloseBeforeTradingPause { get; set; } = true;
 
-        [Display(GroupName = "04. Time filter", Name = "Use session hours", Description = "Use the exchange session times entered below in robot time. ATAS chart candles do not provide a reliable exchange-session close schedule.", Order = 86)]
+        [Display(GroupName = "04. Time filter", Name = "Use session hours", Description = "Ограничивает новые входы указанными часами сессии по времени робота.", Order = 20)]
         public bool UseSessionHours { get; set; } = true;
 
-        [Display(GroupName = "04. Time filter", Name = "Session open hour", Order = 87)]
+        [Display(GroupName = "04. Time filter", Name = "Session open hour", Description = "Час начала сессии по времени робота, от 0 до 23.", Order = 22)]
         public int SessionOpenHour { get; set; } = 7;
 
-        [Display(GroupName = "04. Time filter", Name = "Session open minute", Order = 88)]
+        [Display(GroupName = "04. Time filter", Name = "Session open minute", Description = "Минута начала сессии по времени робота, от 0 до 59.", Order = 23)]
         public int SessionOpenMinute { get; set; } = 0;
 
-        [Display(GroupName = "04. Time filter", Name = "Session close hour", Order = 89)]
+        [Display(GroupName = "04. Time filter", Name = "Session close hour", Description = "Час окончания сессии по времени робота, от 0 до 23.", Order = 24)]
         public int SessionCloseHour { get; set; } = 23;
 
-        [Display(GroupName = "04. Time filter", Name = "Session close minute", Order = 90)]
+        [Display(GroupName = "04. Time filter", Name = "Session close minute", Description = "Минута окончания сессии по времени робота, от 0 до 59.", Order = 25)]
         public int SessionCloseMinute { get; set; } = 30;
 
-        [Display(GroupName = "04. Time filter", Name = "Close before session end", Description = "One minute before Session close, cancel entries, flatten this strategy's position and block entries until Session open. Requires Use session hours.", Order = 91)]
+        [Display(GroupName = "04. Time filter", Name = "Close before session end", Description = "За минуту до конца сессии отменяет входные заявки и закрывает позицию CashReaper. Требует включённых часов сессии; от TP/SL не зависит.", Order = 21)]
         public bool CloseBeforeSessionEnd { get; set; } = true;
 
-        [Display(GroupName = "04. Time filter", Name = "Trade on Saturday", Description = "Allow new entries on Saturday in robot time. Existing positions remain protected.", Order = 81)]
-        public bool TradeOnSaturday { get; set; } = false;
+        private bool _tradeOnSaturday;
+        private bool _tradeOnSunday;
 
-        [Display(GroupName = "04. Time filter", Name = "Trade on Sunday", Description = "Allow new entries on Sunday in robot time. Existing positions remain protected.", Order = 82)]
-        public bool TradeOnSunday { get; set; } = false;
+        // Legacy aliases preserve the meaning of saved weekend settings.
+        [Browsable(false)]
+        public bool TradeOnSaturday { get => _tradeOnSaturday; set => _tradeOnSaturday = value; }
 
-        [Display(GroupName = "04. Time filter", Name = "Robot time GMT offset", Description = "Time zone used for trading pause, weekdays and daily limits. GMT+3 is Moscow time.", Order = 83)]
+        [Browsable(false)]
+        public bool TradeOnSunday { get => _tradeOnSunday; set => _tradeOnSunday = value; }
+
+        [Display(GroupName = "04. Time filter", Name = "Do not trade on Monday", Description = "Запрещает новые входы в понедельник по времени робота; открытую позицию не закрывает.", Order = 40)]
+        public bool DoNotTradeOnMonday { get; set; }
+
+        [Display(GroupName = "04. Time filter", Name = "Do not trade on Tuesday", Description = "Запрещает новые входы во вторник по времени робота; открытую позицию не закрывает.", Order = 41)]
+        public bool DoNotTradeOnTuesday { get; set; }
+
+        [Display(GroupName = "04. Time filter", Name = "Do not trade on Wednesday", Description = "Запрещает новые входы в среду по времени робота; открытую позицию не закрывает.", Order = 42)]
+        public bool DoNotTradeOnWednesday { get; set; }
+
+        [Display(GroupName = "04. Time filter", Name = "Do not trade on Thursday", Description = "Запрещает новые входы в четверг по времени робота; открытую позицию не закрывает.", Order = 43)]
+        public bool DoNotTradeOnThursday { get; set; }
+
+        [Display(GroupName = "04. Time filter", Name = "Do not trade on Friday", Description = "Запрещает новые входы в пятницу по времени робота; открытую позицию не закрывает.", Order = 44)]
+        public bool DoNotTradeOnFriday { get; set; }
+
+        [Display(GroupName = "04. Time filter", Name = "Do not trade on Saturday", Description = "Запрещает новые входы в субботу по времени робота; открытую позицию не закрывает.", Order = 45)]
+        public bool DoNotTradeOnSaturday { get => !_tradeOnSaturday; set => _tradeOnSaturday = !value; }
+
+        [Display(GroupName = "04. Time filter", Name = "Do not trade on Sunday", Description = "Запрещает новые входы в воскресенье по времени робота; открытую позицию не закрывает.", Order = 46)]
+        public bool DoNotTradeOnSunday { get => !_tradeOnSunday; set => _tradeOnSunday = !value; }
+
+        [Display(GroupName = "04. Time filter", Name = "Robot time GMT offset", Description = "Смещение времени робота относительно GMT в часах; применяется к сессии, паузе, дням недели и дневным лимитам.", Order = 11)]
         public decimal RobotTimeGmtOffsetHours { get; set; } = 3m;
 
-        [Display(GroupName = "04. Time filter", Name = "ATAS chart GMT offset", Description = "GMT offset of candle times supplied by ATAS. Use GMT+0 for UTC candle times; set GMT+3 if the chart already uses Moscow time.", Order = 84)]
+        [Display(GroupName = "04. Time filter", Name = "ATAS chart GMT offset", Description = "Смещение времени свечей ATAS относительно GMT в часах. Укажите фактическое смещение графика.", Order = 10)]
         public decimal ChartTimeGmtOffsetHours { get; set; } = 3m;
 
-        [Display(GroupName = "05. Risk sizing", Name = "Calculate volume from risk", Description = "With TP/SL enabled, volume = reference balance x risk percentage / (stop distance x point value). Without a stop order, Base volume is used instead.", Order = 120)]
-        public bool RiskSizingEnabled { get; set; } = false;
-
-        [Display(GroupName = "05a. Daily profit limit", Name = "Enable profit limit", Description = "Stop new entries until the next day in robot time and close this strategy's position when the selected daily profit target is reached.", Order = 121)]
+        [Display(GroupName = "05. Управление позицией и риском", Name = "Enable profit limit", Description = "При достижении дневной прибыли закрывает позицию CashReaper и запрещает новые входы до следующего дня. Не зависит от TP/SL.", Order = 100)]
         public bool AccountProfitTargetEnabled { get; set; } = false;
 
-        [Display(GroupName = "05a. Daily profit limit", Name = "Calculate profit in", Description = "Account currency: ATAS ClosedPnL + OpenPnL for the selected account. Points: sum of this strategy's closed and open price movements today, without volume or commissions.", Order = 122)]
+        [Display(GroupName = "05. Управление позицией и риском", Name = "Calculate profit in", Description = "Единица дневного лимита прибыли: валюта счёта или пункты сделок CashReaper.", Order = 101)]
         public ProfitTargetUnit DailyProfitUnit { get; set; } = ProfitTargetUnit.AccountCurrency;
 
-        [Display(GroupName = "05a. Daily profit limit", Name = "Profit target: account currency", Description = "Used only when Calculate profit in is AccountCurrency. Enter a positive amount.", Order = 1221)]
+        [Display(GroupName = "05. Управление позицией и риском", Name = "Profit target: account currency", Description = "Дневной предел прибыли в валюте счёта. Используется только при выборе AccountCurrency; введите положительное число.", Order = 102)]
         public decimal AccountProfitTarget { get; set; } = 2m;
 
-        [Display(GroupName = "05a. Daily profit limit", Name = "Profit target: points", Description = "Used only when Calculate profit in is Points. Closed trades today plus the open position's price movement; without volume or commissions. Enter a positive number.", Order = 1222)]
+        [Display(GroupName = "05. Управление позицией и риском", Name = "Profit target: points", Description = "Дневной предел прибыли в пунктах закрытых и открытой сделок CashReaper без объёма и комиссий.", Order = 103)]
         public decimal DailyProfitTargetPoints { get; set; } = 2m;
 
-        [Display(GroupName = "05b. Daily loss limit", Name = "Enable loss limit", Description = "Stop new entries until the next day in robot time and close this strategy's position when the selected daily loss limit is reached.", Order = 123)]
+        [Display(GroupName = "05. Управление позицией и риском", Name = "Enable loss limit", Description = "При достижении дневного убытка закрывает позицию CashReaper и запрещает новые входы до следующего дня. Не зависит от TP/SL.", Order = 110)]
         public bool AccountLossLimitEnabled { get; set; } = false;
 
-        [Display(GroupName = "05b. Daily loss limit", Name = "Calculate loss in", Description = "Account currency: ATAS ClosedPnL + OpenPnL for the selected account. Points: sum of this strategy's closed and open price movements today, without volume or commissions.", Order = 124)]
+        [Display(GroupName = "05. Управление позицией и риском", Name = "Calculate loss in", Description = "Единица дневного лимита убытка: валюта счёта или пункты сделок CashReaper.", Order = 111)]
         public ProfitTargetUnit DailyLossUnit { get; set; } = ProfitTargetUnit.AccountCurrency;
 
-        [Display(GroupName = "05b. Daily loss limit", Name = "Loss limit: account currency", Description = "Used only when Calculate loss in is AccountCurrency. Enter a positive amount, for example 2 for a -2 USDT limit.", Order = 125)]
+        [Display(GroupName = "05. Управление позицией и риском", Name = "Loss limit: account currency", Description = "Дневной предел убытка в валюте счёта. Используется только при выборе AccountCurrency; введите положительное число.", Order = 112)]
         public decimal AccountLossLimit { get; set; } = 2m;
 
-        [Display(GroupName = "05b. Daily loss limit", Name = "Loss limit: points", Description = "Used only when Calculate loss in is Points. Closed trades today plus the open position's price movement; without volume or commissions. Enter a positive number.", Order = 126)]
+        [Display(GroupName = "05. Управление позицией и риском", Name = "Loss limit: points", Description = "Дневной предел убытка в пунктах закрытых и открытой сделок CashReaper без объёма и комиссий.", Order = 113)]
         public decimal DailyLossLimitPoints { get; set; } = 2m;
 
-        [Display(GroupName = "05c. Money limit source", Name = "Money PnL source", Description = "ATAS portfolio uses the selected account's daily ClosedPnL + OpenPnL. Strategy trades estimates this instance's daily PnL from fills, volume and Point value; use it to test money limits in Replay when portfolio PnL stays zero.", Order = 127)]
+        [Display(GroupName = "05. Управление позицией и риском", Name = "Money PnL source", Description = "Источник денежного дневного PnL: выбранный счёт ATAS целиком или оценка сделок этого экземпляра CashReaper. Используется только для лимитов в валюте.", Order = 90)]
         public MoneyPnlSource DailyMoneyPnlSource { get; set; } = MoneyPnlSource.AtasPortfolio;
 
-        [Display(GroupName = "06. Series sizing", Name = "Use series sizing", Order = 150)]
+        [Display(GroupName = "05. Управление позицией и риском", Name = "Use series sizing", Description = "После убыточных сделок увеличивает объём по выбранной серии; после прибыльной сделки серия сбрасывается.", Order = 80)]
         public bool SeriesSizingEnabled { get; set; } = false;
 
-        [Display(GroupName = "03. Recovery", Name = "Entry timeout bars", Order = 90)]
+        [Display(GroupName = "03. Recovery", Name = "Entry timeout bars", Description = "Сколько закрытых баров ждать подтверждения входной заявки перед восстановительной проверкой.", Order = 40)]
         public int EntryRecoveryBars { get; set; } = 3;
 
-        [Display(GroupName = "03. Recovery", Name = "TP/SL retry bars", Order = 100)]
+        [Display(GroupName = "03. Recovery", Name = "TP/SL retry bars", Description = "Минимальный интервал в барах между повторными попытками выставить защитные заявки.", Order = 50)]
         public int ProtectiveRetryBars { get; set; } = 1;
 
-        [Display(GroupName = "03. Recovery", Name = "Post-close cooldown bars", Order = 101)]
+        [Display(GroupName = "03. Recovery", Name = "Post-close cooldown bars", Description = "Число баров ожидания перед обычным новым входом после закрытия позиции.", Order = 60)]
         public int PostCloseCooldownBars { get; set; } = 2;
 
-        [Display(GroupName = "03. Recovery", Name = "Protective cancel warning bars", Order = 102)]
+        [Display(GroupName = "03. Recovery", Name = "Protective cancel warning bars", Description = "Число баров контроля подтверждения отмены защитных заявок; до подтверждения новый вход блокируется.", Order = 70)]
         public int ProtectiveCancelRetryBars { get; set; } = 5;
 
-        [Display(GroupName = "04. Time filter", Name = "Pause start hour", Order = 110)]
+        [Display(GroupName = "04. Time filter", Name = "Pause start hour", Description = "Час начала паузы по времени робота, от 0 до 23.", Order = 32)]
         public int TradingPauseStartHour { get; set; } = 23;
 
-        [Display(GroupName = "04. Time filter", Name = "Pause start minute", Order = 111)]
+        [Display(GroupName = "04. Time filter", Name = "Pause start minute", Description = "Минута начала паузы по времени робота, от 0 до 59.", Order = 33)]
         public int TradingPauseStartMinute { get; set; } = 59;
 
-        [Display(GroupName = "04. Time filter", Name = "Pause end hour", Order = 112)]
+        [Display(GroupName = "04. Time filter", Name = "Pause end hour", Description = "Час окончания паузы по времени робота, от 0 до 23.", Order = 34)]
         public int TradingPauseEndHour { get; set; } = 4;
 
-        [Display(GroupName = "04. Time filter", Name = "Pause end minute", Order = 113)]
+        [Display(GroupName = "04. Time filter", Name = "Pause end minute", Description = "Минута окончания паузы по времени робота, от 0 до 59.", Order = 35)]
         public int TradingPauseEndMinute { get; set; } = 0;
 
-        [Display(GroupName = "07. Signal", Name = "Range size (CSV only)", Description = "Recorded in CSV for reference; does not change the ATAS chart. Set the chart RangeX separately in ATAS.", Order = 200)]
+        [Display(GroupName = "06. Signal", Name = "Range size (CSV only)", Description = "Записывается в CSV для справки и не меняет размер RangeX графика ATAS.", Order = 10)]
         public int RangeSize { get; set; } = 6;
 
-        [Display(GroupName = "07. Signal", Name = "Use MACD filter", Description = "MACD filters new entries only: long when difference > 0, short when difference < 0. An opposite body engulfing always closes the current position, even when MACD disagrees.", Order = 201)]
+        [Display(GroupName = "06. Signal", Name = "Use MACD filter", Description = "Разрешает новые покупки при положительной разнице MACD и продажи при отрицательной. Закрытие по поглощению управляется отдельным переключателем.", Order = 20)]
         public bool UseMacdFilter { get; set; } = true;
 
-        [Display(GroupName = "07. Signal", Name = "Minimum MACD difference from zero", Description = "0 disables this additional filter. Long requires MACD difference strictly above this value; Short requires it strictly below its negative value. Applies to new and reversal entries.", Order = 235)]
+        [Display(GroupName = "06. Signal", Name = "Minimum MACD difference from zero", Description = "Дополнительный порог расстояния разницы MACD от нуля для входа. Ноль отключает порог; действует независимо от Use MACD filter.", Order = 24)]
         public decimal MinimumMacdDifferenceAbs { get; set; } = 0m;
 
-        [Display(GroupName = "07. Signal", Name = "One entry per MACD difference crossing", Description = "Allow at most one filled long after difference crosses from negative to positive, and one filled short after it crosses from positive to negative. A new crossing rearms that direction.", Order = 204)]
+        [Display(GroupName = "06. Signal", Name = "One entry per MACD difference crossing", Description = "Разрешает не более одного исполненного входа в каждом направлении после соответствующего пересечения разницы MACD через ноль. Действует независимо от Use MACD filter.", Order = 25)]
         public bool OneEntryPerMacdCrossing { get; set; } = false;
 
-        [Display(GroupName = "07. Signal", Name = "Use imbalance filter", Description = "Require directional diagonal footprint imbalance on the closed signal bar. If footprint data is unavailable, skip the entry.", Order = 202)]
+        [Display(GroupName = "06. Signal", Name = "Use imbalance filter", Description = "Требует направленный диагональный имбаланс на закрытой сигнальной свече. При отсутствии данных кластеров вход блокируется.", Order = 30)]
         public bool UseImbalanceFilter { get; set; } = false;
 
-        [Display(GroupName = "07. Signal", Name = "Minimum imbalance %", Description = "Long: maximum Ask/Bid imbalance; Short: maximum Bid/Ask imbalance on the signal bar.", Order = 203)]
+        [Display(GroupName = "06. Signal", Name = "Minimum imbalance %", Description = "Минимальный направленный имбаланс в процентах: Ask к Bid для покупки, Bid к Ask для продажи.", Order = 31)]
         public decimal MinimumImbalancePercent { get; set; } = 10000m;
 
-        [Display(GroupName = "07. Signal", Name = "Use Delta % filter", Description = "Require directional Delta as a percent of bar volume strictly above the threshold. If bar volume is unavailable, skip the entry.", Order = 205)]
+        [Display(GroupName = "06. Signal", Name = "Use Delta % filter", Description = "Требует направленную дельту закрытой сигнальной свечи как процент от её объёма строго выше порога. При отсутствии объёма вход блокируется.", Order = 40)]
         public bool UseDeltaFilter { get; set; } = true;
 
-        [Display(GroupName = "07. Signal", Name = "Minimum directional Delta %", Description = "100 * Delta / Volume for long; -100 * Delta / Volume for short. Entry requires a value strictly greater than this threshold.", Order = 206)]
+        [Display(GroupName = "06. Signal", Name = "Minimum directional Delta %", Description = "Минимальная направленная дельта в процентах от объёма сигнальной свечи; вход требует строго большего значения.", Order = 41)]
         public decimal MinimumDirectionalDeltaPercent { get; set; } = 60m;
 
-        [Display(GroupName = "07. Signal", Name = "Use absolute Delta filter", Description = "Require directional raw Delta on the closed signal bar to be above the minimum and, when set, at or below the maximum. Independent of Delta % filter.", Order = 207)]
+        [Display(GroupName = "06. Signal", Name = "Use absolute Delta filter", Description = "Требует абсолютную направленную дельту сигнальной свечи выше минимума и не выше максимума, если он задан. Не зависит от фильтра Delta %.", Order = 50)]
         public bool UseAbsoluteDeltaFilter { get; set; } = true;
 
-        [Display(GroupName = "07. Signal", Name = "Minimum absolute directional Delta", Description = "Raw contracts/volume units, not percent. Zero requires positive Delta for long and negative Delta for short. Entry requires strictly greater magnitude.", Order = 208)]
+        [Display(GroupName = "06. Signal", Name = "Minimum absolute directional Delta", Description = "Нижний порог направленной дельты в единицах объёма, не в процентах. Требуется строго больше порога.", Order = 51)]
         public decimal MinimumAbsoluteDirectionalDelta { get; set; } = 150m;
 
-        [Display(GroupName = "07. Signal", Name = "Maximum absolute directional Delta", Description = "Raw contracts/volume units, not percent. Zero disables the upper limit; otherwise entry requires directional Delta at or below this value. Set minimum to 0 and maximum to 800 for 0 < directional Delta <= 800.", Order = 209)]
+        [Display(GroupName = "06. Signal", Name = "Maximum absolute directional Delta", Description = "Верхний предел направленной дельты в единицах объёма. Ноль отключает верхний предел.", Order = 52)]
         public decimal MaximumAbsoluteDirectionalDelta { get; set; } = 0m;
 
-        [Display(GroupName = "07. Signal", Name = "Use intrabar Delta recovery filter", Description = "Track every trade in the closed signal bar. Long: (final Delta - intrabar minimum) / range; Short: (intrabar maximum - final Delta) / range. Missing trade history blocks entry. Independent of the other Delta filters.", Order = 210)]
+        [Display(GroupName = "06. Signal", Name = "Use intrabar Delta recovery filter", Description = "Проверяет восстановление внутрисвечной дельты после худшего значения на сигнальной свече. При отсутствии тиков вход блокируется; действует независимо от других фильтров дельты.", Order = 60)]
         public bool UseDeltaRecoveryFilter { get; set; } = false;
 
-        [Display(GroupName = "07. Signal", Name = "Minimum intrabar Delta recovery", Description = "Fraction from 0 to 1, not raw Delta or percent. 0.05 requires the final directional Delta to recover at least 5% of its intrabar range from the worst point.", Order = 211)]
+        [Display(GroupName = "06. Signal", Name = "Minimum intrabar Delta recovery", Description = "Минимальная доля восстановления внутрисвечной дельты от 0 до 1. Значение 0,05 означает 5% диапазона дельты.", Order = 61)]
         public decimal MinimumIntrabarDeltaRecovery { get; set; } = 0.05m;
 
-        [Display(GroupName = "08. TP/SL", Name = "TP/SL mode", Order = 250)]
-        public ProtectionMode ProtectionCalculationMode { get; set; } = ProtectionMode.SignalCandleRisk;
+        [Browsable(false)]
+        public ProtectionMode ProtectionCalculationMode
+        {
+            get => SignalCandleRiskMode ? ProtectionMode.SignalCandleRisk : ProtectionMode.Points;
+            set => SignalCandleRiskMode = value == ProtectionMode.SignalCandleRisk;
+        }
 
-        [Display(GroupName = "08. TP/SL", Name = "Use TP/SL orders", Description = "When disabled, opposite body engulfing closes the position and may open the opposite direction after the close fill. MACD filters entries only.", Order = 251)]
-        public bool UseProtectiveOrders { get; set; } = true;
+        [Display(GroupName = "05. Управление позицией и риском", Name = "Close on opposite engulfing", Description = "При противоположном поглощении закрывает позицию CashReaper и может открыть сделку в новом направлении после подтверждения закрытия. Работает независимо от TP/SL.", Order = 10)]
+        public bool CloseOnOppositeEngulfing { get; set; } = false;
 
-        [Display(GroupName = "06. Series sizing", Name = "Series mode", Order = 160)]
+        [Display(GroupName = "05. Управление позицией и риском", Name = "Use TP/SL orders", Description = "Выставляет реальные стоп-лосс и тейк-профит после исполнения входа. Если выключено, эти заявки не создаются; выход по поглощению управляется отдельно.", Order = 20)]
+        public bool UseProtectiveOrders { get; set; } = false;
+
+        [Display(GroupName = "05. Управление позицией и риском", Name = "SignalCandleRisk mode", Description = "Если включён TP/SL, ставит стоп за экстремумом закрытой сигнальной свечи и рассчитывает тейк по отношению к расстоянию до стопа. Если выключен, используются размеры в пунктах.", Order = 40)]
+        public bool SignalCandleRiskMode { get; set; } = true;
+
+        [Display(GroupName = "05. Управление позицией и риском", Name = "Series mode", Description = "Способ увеличения объёма серии: Linear или Martingale.", Order = 81)]
         public SeriesMode SeriesSizingMode { get; set; } = SeriesMode.Martingale;
 
-        [Display(GroupName = "06. Series sizing", Name = "Max series step", Order = 170)]
+        [Display(GroupName = "05. Управление позицией и риском", Name = "Max series step", Description = "Максимальный шаг серии после убытков; ограничение объёма Max volume действует отдельно.", Order = 82)]
         public int MaxSeriesStep { get; set; } = 15;
 
-        [Display(GroupName = "07. Signal", Name = "MACD fast period", Order = 210)]
+        [Display(GroupName = "06. Signal", Name = "MACD fast period", Description = "Период быстрой линии MACD на графике стратегии.", Order = 21)]
         public int FastPeriod { get; set; } = 64;
 
-        [Display(GroupName = "07. Signal", Name = "MACD slow period", Order = 220)]
+        [Display(GroupName = "06. Signal", Name = "MACD slow period", Description = "Период медленной линии MACD на графике стратегии.", Order = 22)]
         public int SlowPeriod { get; set; } = 144;
 
-        [Display(GroupName = "07. Signal", Name = "MACD signal period", Order = 230)]
+        [Display(GroupName = "06. Signal", Name = "MACD signal period", Description = "Период сигнальной линии MACD.", Order = 23)]
         public int SignalPeriod { get; set; } = 36;
 
-        [Display(GroupName = "01. Trading", Name = "Base volume", Order = 11)]
+        [Display(GroupName = "05. Управление позицией и риском", Name = "Base volume", Description = "Базовый объём новой позиции до возможного множителя серии.", Order = 70)]
         public decimal Volume { get; set; } = 1m;
 
-        [Display(GroupName = "01. Trading", Name = "Min volume", Order = 12)]
+        [Display(GroupName = "05. Управление позицией и риском", Name = "Min volume", Description = "Минимальный допустимый объём заявки после нормализации.", Order = 71)]
         public decimal MinVolume { get; set; } = 1m;
 
-        [Display(GroupName = "01. Trading", Name = "Max volume (0 = off)", Order = 13)]
+        [Display(GroupName = "05. Управление позицией и риском", Name = "Max volume (0 = off)", Description = "Максимальный объём заявки. Ноль отключает верхний предел.", Order = 72)]
         public decimal MaxVolume { get; set; } = 0m;
 
-        [Display(GroupName = "01. Trading", Name = "Volume step", Order = 14)]
+        [Display(GroupName = "05. Управление позицией и риском", Name = "Volume step", Description = "Шаг округления объёма заявки; согласуйте с требованиями инструмента.", Order = 73)]
         public decimal VolumeStep { get; set; } = 1m;
 
-        [Display(GroupName = "08. TP/SL", Name = "Take profit points", Order = 260)]
+        [Display(GroupName = "05. Управление позицией и риском", Name = "Take profit points", Description = "Размер фиксированного тейка в пунктах от фактической цены входа. Используется, когда SignalCandleRisk выключен.", Order = 31)]
         public decimal TakeProfitPoints { get; set; } = 0.22m;
 
-        [Display(GroupName = "08. TP/SL", Name = "Stop loss points", Order = 270)]
+        [Display(GroupName = "05. Управление позицией и риском", Name = "Stop loss points", Description = "Размер фиксированного стопа в пунктах от фактической цены входа. Используется, когда SignalCandleRisk выключен.", Order = 30)]
         public decimal StopLossPoints { get; set; } = 0.2m;
 
-        [Display(GroupName = "08. TP/SL", Name = "Signal candle stop offset (ticks)", Description = "Signal candle risk mode: stop this many minimum price increments below the signal bar low for a buy, or above its high for a sell. 1 tick is 0.01 when TickSize is 0.01.", Order = 2701)]
+        [Display(GroupName = "05. Управление позицией и риском", Name = "Signal candle stop offset (ticks)", Description = "Отступ стопа за минимумом сигнальной свечи для покупки или максимумом для продажи, в тиках. Применяется только в SignalCandleRisk.", Order = 41)]
         public int SignalCandleStopOffsetTicks { get; set; } = 1;
 
-        [Display(GroupName = "08. TP/SL", Name = "Take profit / stop risk ratio", Description = "Signal candle risk mode: target distance from the actual entry fill is this multiple of the distance to the signal-candle stop. Example: 1.5 means 1.5:1 before slippage and fees.", Order = 2702)]
-        public decimal TakeProfitRiskMultiplier { get; set; } = 1.5m;
+        [Display(GroupName = "05. Управление позицией и риском", Name = "Take profit / stop risk ratio", Description = "Отношение расстояния до тейка к расстоянию до стопа от фактического входа. Значение 1 означает 1 к 1; применяется только в SignalCandleRisk.", Order = 42)]
+        public decimal TakeProfitRiskMultiplier { get; set; } = 1m;
 
-        [Display(GroupName = "08. TP/SL", Name = "Move stop to breakeven", Order = 271)]
+        [Display(GroupName = "05. Управление позицией и риском", Name = "Move stop to breakeven", Description = "Переносит действующий стоп к цене входа после благоприятного движения. Требует включённого TP/SL.", Order = 50)]
         public bool BreakEvenEnabled { get; set; } = false;
 
-        [Display(GroupName = "08. TP/SL", Name = "Breakeven trigger points", Description = "Favorable price movement from the actual entry fill required before moving the stop.", Order = 272)]
+        [Display(GroupName = "05. Управление позицией и риском", Name = "Breakeven trigger points", Description = "Благоприятное движение от фактического входа в пунктах, после которого стоп переносится в безубыток.", Order = 51)]
         public decimal BreakEvenTriggerPoints { get; set; } = 0.15m;
 
-        [Display(GroupName = "08. TP/SL", Name = "Breakeven offset points", Description = "Lock this many price points beyond the actual entry price; zero means exactly breakeven before fees.", Order = 273)]
+        [Display(GroupName = "05. Управление позицией и риском", Name = "Breakeven offset points", Description = "Смещение стопа от цены входа в пунктах после переноса. Ноль означает безубыток до комиссий.", Order = 52)]
         public decimal BreakEvenOffsetPoints { get; set; } = 0m;
 
-        [Display(GroupName = "08. TP/SL", Name = "Trailing stop mode", Description = "Price: follow the most favorable observed price. Closed bar: move behind each completed bar's low/high. Only tightens the stop.", Order = 274)]
+        [Display(GroupName = "05. Управление позицией и риском", Name = "Trailing stop mode", Description = "Режим подтягивания стопа: Off, по лучшей цене или за закрытой свечой. Стоп только ужесточается; требует включённого TP/SL.", Order = 60)]
         public TrailingStopMode TrailingMode { get; set; } = TrailingStopMode.Off;
 
-        [Display(GroupName = "08. TP/SL", Name = "Trailing distance points", Description = "Distance behind the best observed price in Price mode; buffer behind the previous bar low/high in Closed bar mode.", Order = 275)]
+        [Display(GroupName = "05. Управление позицией и риском", Name = "Trailing distance points", Description = "Дистанция в пунктах от лучшей цены или от экстремума закрытой свечи в зависимости от режима трейлинга.", Order = 61)]
         public decimal TrailingDistancePoints { get; set; } = 0.15m;
 
-        [Display(GroupName = "08. TP/SL", Name = "Take profit price %", Order = 280)]
-        public decimal TakeProfitPricePercent { get; set; } = 0.5m;
-
-        [Display(GroupName = "08. TP/SL", Name = "Stop loss price %", Order = 290)]
-        public decimal StopLossPricePercent { get; set; } = 0.25m;
-
-        [Display(GroupName = "08. TP/SL", Name = "Take profit deposit %", Order = 300)]
-        public decimal TakeProfitDepositPercent { get; set; } = 1m;
-
-        [Display(GroupName = "08. TP/SL", Name = "Stop loss deposit %", Order = 310)]
-        public decimal StopLossDepositPercent { get; set; } = 0.5m;
-
-        [Display(GroupName = "05. Risk sizing", Name = "Reference balance (account currency)", Description = "Manual reference amount for risk sizing and deposit-percent TP/SL. This is not read from the account automatically.", Order = 130)]
-        public decimal DepositReferenceValue { get; set; } = 0m;
-
-        [Display(GroupName = "05. Risk sizing", Name = "Risk per trade (% of reference)", Description = "Amount at risk if the stop is filled, before slippage and commission. Used only when Calculate volume from risk is enabled.", Order = 140)]
-        public decimal RiskPerTradeDepositPercent { get; set; } = 1m;
-
-        [Display(GroupName = "05. Risk sizing", Name = "Point value (account currency per unit)", Description = "Account-currency PnL of a one-price-unit move for one volume unit. Check this value for each instrument.", Order = 141)]
+        [Display(GroupName = "05. Управление позицией и риском", Name = "Point value (account currency per unit)", Description = "Денежный результат изменения цены на один пункт для одной единицы объёма. Нужен для оценки PnL стратегии и денежных лимитов по её сделкам.", Order = 74)]
         public decimal PointValue { get; set; } = 1m;
 
-        [Display(GroupName = "09. Commission", Name = "Commission per contract", Order = 350)]
+        [Display(GroupName = "07. Commission", Name = "Commission per contract", Description = "Комиссия в валюте счёта за одну единицу объёма на исполнении. Используется для оценки денежного результата стратегии.", Order = 10)]
         public decimal CommissionPerContract { get; set; } = 0.45m;
 
-        [Display(GroupName = "09. Commission", Name = "Commission %", Order = 360)]
+        [Display(GroupName = "07. Commission", Name = "Commission %", Description = "Комиссия в процентах от цены исполнения, умноженной на объём. Ноль отключает эту составляющую.", Order = 11)]
         public decimal CommissionPercent { get; set; } = 0m;
 
-        [Display(GroupName = "02. Replay and diagnostics", Name = "CSV file name", Order = 41)]
+        [Display(GroupName = "02. Replay and diagnostics", Name = "CSV file name", Description = "Имя CSV-файла статистики. При изменении имени запись пойдёт в другой файл.", Order = 80)]
         public string StatisticsFileName { get; set; } = "CashReaperStats.csv";
 
         private decimal[] _fastEma = Array.Empty<decimal>();
@@ -507,10 +523,15 @@ namespace CashReaper
 
             var context = GetTradingContextText();
 
+            var tradingStatus = TradingEnabled && !_safetyBlocked ? "ВКЛЮЧЕНА" : "выключена";
             ShowStrategyNotification(
-                TradingEnabled && !_safetyBlocked
-                    ? $"{GetInstanceLabel()}: запущен. Торговля ВКЛЮЧЕНА. Volume={Volume}; TP={TakeProfitPoints}; SL={StopLossPoints}; Recovery={AutoRecoveryEnabled}; Debug={DebugMode}; Replay={MarketReplayMode}; TimePause={TradingTimeLimitEnabled}; Saturday={TradeOnSaturday}; Sunday={TradeOnSunday}; ProfitTarget={AccountProfitTargetEnabled}/{DailyProfitUnit}/{(DailyProfitUnit == ProfitTargetUnit.Points ? DailyProfitTargetPoints : AccountProfitTarget)}; LossLimit={AccountLossLimitEnabled}/{DailyLossUnit}/{(DailyLossUnit == ProfitTargetUnit.Points ? DailyLossLimitPoints : AccountLossLimit)}; MoneySource={DailyMoneyPnlSource}; Pause={GetPausePeriodText()}; Collector={StatisticsCollectorEnabled}; {context}"
-                    : $"{GetInstanceLabel()}: запущен. Торговля выключена. Volume={Volume}; TP={TakeProfitPoints}; SL={StopLossPoints}; Recovery={AutoRecoveryEnabled}; Debug={DebugMode}; Replay={MarketReplayMode}; TimePause={TradingTimeLimitEnabled}; Saturday={TradeOnSaturday}; Sunday={TradeOnSunday}; ProfitTarget={AccountProfitTargetEnabled}/{DailyProfitUnit}/{(DailyProfitUnit == ProfitTargetUnit.Points ? DailyProfitTargetPoints : AccountProfitTarget)}; LossLimit={AccountLossLimitEnabled}/{DailyLossUnit}/{(DailyLossUnit == ProfitTargetUnit.Points ? DailyLossLimitPoints : AccountLossLimit)}; MoneySource={DailyMoneyPnlSource}; Pause={GetPausePeriodText()}; Collector={StatisticsCollectorEnabled}; {context}");
+                $"{GetInstanceLabel()}: запущен. Торговля {tradingStatus}. Volume={Volume}; TP={TakeProfitPoints}; SL={StopLossPoints}; " +
+                $"TP/SL={UseProtectiveOrders}; ReverseEngulfing={CloseOnOppositeEngulfing}; Recovery={AutoRecoveryEnabled}; " +
+                $"Debug={DebugMode}; Replay={MarketReplayMode}; TimePause={TradingTimeLimitEnabled}; " +
+                $"BlockedDays={DoNotTradeOnMonday}/{DoNotTradeOnTuesday}/{DoNotTradeOnWednesday}/{DoNotTradeOnThursday}/{DoNotTradeOnFriday}/{DoNotTradeOnSaturday}/{DoNotTradeOnSunday}; " +
+                $"ProfitTarget={AccountProfitTargetEnabled}/{DailyProfitUnit}/{(DailyProfitUnit == ProfitTargetUnit.Points ? DailyProfitTargetPoints : AccountProfitTarget)}; " +
+                $"LossLimit={AccountLossLimitEnabled}/{DailyLossUnit}/{(DailyLossUnit == ProfitTargetUnit.Points ? DailyLossLimitPoints : AccountLossLimit)}; " +
+                $"MoneySource={DailyMoneyPnlSource}; Pause={GetPausePeriodText()}; Collector={StatisticsCollectorEnabled}; {context}");
 
             RecordTradeEvent(
                 "strategy_started",
@@ -523,7 +544,7 @@ namespace CashReaper
             RecordTradeEvent("signal_mode", Math.Max(0, CurrentBar - 1), "", true,
                 $"macd_filter={UseMacdFilter}; macd_fast={FastPeriod}; macd_slow={SlowPeriod}; macd_signal={SignalPeriod}; macd_source=Close; macd_min_abs_difference={MinimumMacdDifferenceAbs}; one_entry_per_macd_crossing={OneEntryPerMacdCrossing}; imbalance_filter={UseImbalanceFilter}; imbalance_threshold_pct={MinimumImbalancePercent}; delta_filter={UseDeltaFilter}; delta_threshold_pct={MinimumDirectionalDeltaPercent}; absolute_delta_filter={UseAbsoluteDeltaFilter}; absolute_delta_threshold={MinimumAbsoluteDirectionalDelta}; absolute_delta_maximum={MaximumAbsoluteDirectionalDelta}; delta_recovery_filter={UseDeltaRecoveryFilter}; delta_recovery_minimum={MinimumIntrabarDeltaRecovery}; delta_rule=directional_strictly_greater; notifications={ShowNotifications}; session_hours={UseSessionHours}/{SessionOpenHour}:{SessionOpenMinute}-{SessionCloseHour}:{SessionCloseMinute}; flatten_session={CloseBeforeSessionEnd}; flatten_pause={CloseBeforeTradingPause}; chart_gmt_offset={ChartTimeGmtOffsetHours}; robot_gmt_offset={RobotTimeGmtOffsetHours}; " +
                 $"breakeven={BreakEvenEnabled}/{BreakEvenTriggerPoints}/{BreakEvenOffsetPoints}; trailing={TrailingMode}/{TrailingDistancePoints}; " +
-                $"reversal_mode={!UseProtectiveOrders}; tp_sl_orders={UseProtectiveOrders}; protection_mode={ProtectionCalculationMode}; signal_stop_offset_ticks={SignalCandleStopOffsetTicks}; take_risk_multiplier={TakeProfitRiskMultiplier}; risk_sizing={RiskSizingEnabled}; series_sizing={SeriesSizingEnabled}", 0m);
+                $"reversal_mode={CloseOnOppositeEngulfing}; tp_sl_orders={UseProtectiveOrders}; protection_mode={ProtectionCalculationMode}; signal_stop_offset_ticks={SignalCandleStopOffsetTicks}; take_risk_multiplier={TakeProfitRiskMultiplier}; series_sizing={SeriesSizingEnabled}", 0m);
 
             if (CurrentBar > 0)
                 EnforceSchedule(GetRobotTimeFromChartTime(GetCandle(CurrentBar - 1).LastTime));
@@ -1161,10 +1182,11 @@ namespace CashReaper
 
             var activePosition = GetActivePosition();
 
-            if (!UseProtectiveOrders && activePosition != 0)
+            if (activePosition != 0)
             {
-                if ((bullishEngulfing && activePosition < 0) ||
-                    (bearishEngulfing && activePosition > 0))
+                if (CloseOnOppositeEngulfing &&
+                    ((bullishEngulfing && activePosition < 0) ||
+                    (bearishEngulfing && activePosition > 0)))
                 {
                     var direction = bullishEngulfing ? OrderDirections.Buy : OrderDirections.Sell;
                     RecordBarDecision(bar, current, previous, diff, engulf,
@@ -1183,9 +1205,9 @@ namespace CashReaper
             if (_tradeState != TradeState.Idle || _entrySent || activePosition != 0)
                 return;
 
-            if (!IsWeekendTradingAllowed(CurrentBar - 1))
+            if (!IsTradingDayAllowed(CurrentBar - 1))
             {
-                RecordBarDecision(bar, current, previous, diff, engulf, "", false, "weekend_disabled");
+                RecordBarDecision(bar, current, previous, diff, engulf, "", false, "weekday_disabled");
                 return;
             }
 
@@ -1290,7 +1312,7 @@ namespace CashReaper
             _entryBasePrice = signalCandle.Close;
             _signalStopPrice = 0m;
             _activeRiskMultiplier = 0m;
-            if (UseProtectiveOrders && ProtectionCalculationMode == ProtectionMode.SignalCandleRisk)
+            if (UseProtectiveOrders && SignalCandleRiskMode)
             {
                 if (TickSize <= 0 || SignalCandleStopOffsetTicks <= 0 || TakeProfitRiskMultiplier <= 0)
                 {
@@ -1316,12 +1338,8 @@ namespace CashReaper
                     return;
                 }
             }
-            // The signal close is only a sizing estimate. Live TP/SL prices are set
-            // after the market entry has actually filled.
-            var stopDistance = UseProtectiveOrders && ProtectionCalculationMode == ProtectionMode.SignalCandleRisk
-                ? Math.Abs(_entryBasePrice - _signalStopPrice)
-                : CalculateStopLossDistance(_entryBasePrice, Volume);
-            _activeVolume = CalculateOrderVolume(stopDistance);
+            // Live TP/SL prices are set after the market entry has actually filled.
+            _activeVolume = CalculateOrderVolume();
             _takeProfitPrice = 0m;
             _stopLossPrice = 0m;
 
@@ -1341,7 +1359,7 @@ namespace CashReaper
             // Paint only a closed bar that passed the active entry filters. A colored
             // bar is a signal, not a confirmation that the order was filled.
             _entrySignalBars[bar] = direction == OrderDirections.Buy ? Colors.LimeGreen : Colors.DodgerBlue;
-            var signalReason = ProtectionCalculationMode == ProtectionMode.SignalCandleRisk && UseProtectiveOrders
+            var signalReason = SignalCandleRiskMode && UseProtectiveOrders
                 ? $"signal; signal_stop={_signalStopPrice}; stop_offset_ticks={SignalCandleStopOffsetTicks}; risk_multiplier={_activeRiskMultiplier}"
                 : "signal";
             RecordSignal(bar, signalName, signalCandle.Close, diff, _activeVolume, signalReason);
@@ -1435,11 +1453,11 @@ namespace CashReaper
                 return;
             }
 
-            if (accountLimitClosing || _safetyBlocked || !TradingEnabled || UseProtectiveOrders ||
+            if (accountLimitClosing || _safetyBlocked || !TradingEnabled || !CloseOnOppositeEngulfing ||
                 _scheduleClosing ||
                 _pendingCancelTakeProfitOrder != null ||
                 _pendingCancelStopLossOrder != null || !CheckAccountLimits(signalBar) ||
-                !IsWeekendTradingAllowed(CurrentBar - 1) || !IsTradingTimeAllowed(CurrentBar - 1))
+                !IsTradingDayAllowed(CurrentBar - 1) || !IsTradingTimeAllowed(CurrentBar - 1))
             {
                 RecordTradeEvent("reversal_entry_blocked", signalBar, direction.ToString(), false,
                     "trading_or_limit_or_schedule_or_protective_cancel", 0m);
@@ -1501,11 +1519,11 @@ namespace CashReaper
 
             _reversalEntryPending = false;
             _reversalEntryBar = -1;
-            if (signalBar > entryBar + 1 || !TradingEnabled || UseProtectiveOrders ||
+            if (signalBar > entryBar + 1 || !TradingEnabled || !CloseOnOppositeEngulfing ||
                 _scheduleClosing || _accountStopClosing ||
                 _pendingCancelTakeProfitOrder != null || _pendingCancelStopLossOrder != null ||
                 !CheckAccountLimits(entryBar) ||
-                !IsWeekendTradingAllowed(CurrentBar - 1) || !IsTradingTimeAllowed(CurrentBar - 1))
+                !IsTradingDayAllowed(CurrentBar - 1) || !IsTradingTimeAllowed(CurrentBar - 1))
             {
                 RecordTradeEvent("reversal_entry_blocked", entryBar, direction.ToString(), false,
                     "signal_expired_or_trading_conditions_changed", 0m);
@@ -1607,7 +1625,7 @@ namespace CashReaper
             _bestFavorablePrice = _entryExecutionPrice;
             _tradeState = TradeState.PositionOpen;
             _lastKnownPosition = activePosition;
-            if (UseProtectiveOrders && !CalculateProtectionPrices(_entryExecutionPrice, _entryDirection, Math.Abs(activePosition)))
+            if (UseProtectiveOrders && !CalculateProtectionPrices(_entryExecutionPrice, _entryDirection))
             {
                 BlockTradingForManualReview("нельзя выставить стоп от сигнальной свечи: цена входа пересекла уровень стопа или данные сигнала потеряны");
                 EmergencyFlattenPosition("signal_candle_stop_invalid_after_fill");
@@ -1633,7 +1651,7 @@ namespace CashReaper
             ShowStrategyNotification(
                 UseProtectiveOrders
                     ? $"{GetInstanceLabel()}: вход исполнен. Position={activePosition}; TP={_takeProfitPrice}; SL={_stopLossPrice}"
-                    : $"{GetInstanceLabel()}: вход исполнен. Position={activePosition}; TP/SL отключены; выход по противоположному поглощению.");
+                    : $"{GetInstanceLabel()}: вход исполнен. Position={activePosition}; TP/SL отключены; выход по противоположному поглощению {(CloseOnOppositeEngulfing ? "включён" : "выключен")}.");
 
             if (UseProtectiveOrders)
                 PlaceProtectiveOrders();
@@ -1753,7 +1771,7 @@ namespace CashReaper
                 ? OrderDirections.Buy
                 : OrderDirections.Sell;
 
-            if (!CalculateProtectionPrices(_entryExecutionPrice, _entryDirection, _activeVolume))
+            if (!CalculateProtectionPrices(_entryExecutionPrice, _entryDirection))
             {
                 BlockTradingForManualReview("после перезапуска нельзя восстановить исходную сигнальную свечу; проверьте позицию и защитные заявки вручную");
                 return;
@@ -1831,7 +1849,7 @@ namespace CashReaper
                         _entryBasePrice = _entryExecutionPrice;
                         _bestFavorablePrice = _entryExecutionPrice;
                         _activeVolume = Math.Abs(GetActivePosition());
-                        if (!CalculateProtectionPrices(_entryExecutionPrice, _entryDirection, _activeVolume))
+                        if (!CalculateProtectionPrices(_entryExecutionPrice, _entryDirection))
                         {
                             BlockTradingForManualReview("нет уровня стопа исходной сигнальной свечи; проверьте позицию и защитные заявки вручную");
                             return;
@@ -1954,9 +1972,9 @@ namespace CashReaper
                 _lossSeriesStep = Math.Min(Math.Max(MaxSeriesStep, 1), _lossSeriesStep + 1);
         }
 
-        private bool CalculateProtectionPrices(decimal basePrice, OrderDirections direction, decimal orderVolume)
+        private bool CalculateProtectionPrices(decimal basePrice, OrderDirections direction)
         {
-            if (ProtectionCalculationMode == ProtectionMode.SignalCandleRisk)
+            if (SignalCandleRiskMode)
             {
                 if (_signalStopPrice <= 0 || _activeRiskMultiplier <= 0 || TickSize <= 0 ||
                     (direction == OrderDirections.Buy ? _signalStopPrice >= basePrice : _signalStopPrice <= basePrice))
@@ -1973,8 +1991,11 @@ namespace CashReaper
                 return _takeProfitPrice > 0;
             }
 
-            var takeDistance = CalculateTakeProfitDistance(basePrice, orderVolume);
-            var stopDistance = CalculateStopLossDistance(basePrice, orderVolume);
+            if (TakeProfitPoints <= 0 || StopLossPoints <= 0)
+                return false;
+
+            var takeDistance = TakeProfitPoints;
+            var stopDistance = StopLossPoints;
 
             if (direction == OrderDirections.Buy)
             {
@@ -2099,37 +2120,9 @@ namespace CashReaper
             }
         }
 
-        private decimal CalculateTakeProfitDistance(decimal basePrice, decimal orderVolume)
-        {
-            if (ProtectionCalculationMode == ProtectionMode.PricePercent)
-                return Math.Abs(basePrice) * TakeProfitPricePercent / 100m;
-
-            if (ProtectionCalculationMode == ProtectionMode.DepositPercent && DepositReferenceValue > 0 && PointValue > 0 && orderVolume > 0)
-                return DepositReferenceValue * TakeProfitDepositPercent / 100m / (orderVolume * PointValue);
-
-            return TakeProfitPoints;
-        }
-
-        private decimal CalculateStopLossDistance(decimal basePrice, decimal orderVolume)
-        {
-            if (ProtectionCalculationMode == ProtectionMode.PricePercent)
-                return Math.Abs(basePrice) * StopLossPricePercent / 100m;
-
-            if (ProtectionCalculationMode == ProtectionMode.DepositPercent && DepositReferenceValue > 0 && PointValue > 0 && orderVolume > 0)
-                return DepositReferenceValue * StopLossDepositPercent / 100m / (orderVolume * PointValue);
-
-            return StopLossPoints;
-        }
-
-        private decimal CalculateOrderVolume(decimal stopDistance)
+        private decimal CalculateOrderVolume()
         {
             var baseVolume = Volume;
-
-            if (UseProtectiveOrders && RiskSizingEnabled && DepositReferenceValue > 0 && RiskPerTradeDepositPercent > 0 && PointValue > 0 && stopDistance > 0)
-            {
-                var riskMoney = DepositReferenceValue * RiskPerTradeDepositPercent / 100m;
-                baseVolume = riskMoney / (stopDistance * PointValue);
-            }
 
             if (SeriesSizingEnabled)
                 baseVolume *= GetSeriesMultiplier();
@@ -3274,11 +3267,20 @@ namespace CashReaper
             return $"\"{text}\"";
         }
 
-        private bool IsWeekendTradingAllowed(int bar)
+        private bool IsTradingDayAllowed(int bar)
         {
             var day = GetRobotTime(bar).DayOfWeek;
-            return (day != DayOfWeek.Saturday || TradeOnSaturday) &&
-                   (day != DayOfWeek.Sunday || TradeOnSunday);
+            return day switch
+            {
+                DayOfWeek.Monday => !DoNotTradeOnMonday,
+                DayOfWeek.Tuesday => !DoNotTradeOnTuesday,
+                DayOfWeek.Wednesday => !DoNotTradeOnWednesday,
+                DayOfWeek.Thursday => !DoNotTradeOnThursday,
+                DayOfWeek.Friday => !DoNotTradeOnFriday,
+                DayOfWeek.Saturday => !DoNotTradeOnSaturday,
+                DayOfWeek.Sunday => !DoNotTradeOnSunday,
+                _ => false
+            };
         }
 
         private bool CheckAccountLimits(int bar)
