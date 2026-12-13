@@ -33,6 +33,7 @@ if ($Install) {
     $scriptPath = $MyInvocation.MyCommand.Path
     if (-not $scriptPath) { throw 'Запустите AtasBridge.ps1 из файла, а не вставкой команд.' }
     $arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}"' -f $scriptPath
+    if ($IncludeHighVolume) { $arguments += ' -IncludeHighVolume' }
     $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $arguments
     $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) `
         -RepetitionInterval (New-TimeSpan -Minutes 5) -RepetitionDuration (New-TimeSpan -Days 3650)
@@ -110,9 +111,10 @@ try {
             [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
         try {
             if ($stream.Length -lt [long]$entry.offset) { $entry.offset = 0L }
-            # Never discard gaps in the default stats/bars streams. Historical
-            # tick/footprint streams still skip a large backlog unless -CatchUp.
-            $isCoreStream = $file.Name -match '^CashReaper(Stats|Bars)-'
+            # Never discard gaps in stats/bars or newly rotated diagnostic parts.
+            # Historical oversized diagnostic files still skip backlog unless -CatchUp.
+            $isCoreStream = $file.Name -match '^CashReaper(Stats|Bars)-' -or
+                ($IncludeHighVolume -and $file.Name -match '-part[0-9]+-v1\.csv$')
             if (-not $isCoreStream -and -not $CatchUp -and $stream.Length - [long]$entry.offset -gt $maxBacklogBytes) {
                 $oldOffset = [long]$entry.offset
                 $stream.Position = [Math]::Max(0L, $stream.Length - $tailBytesOnBacklog)
