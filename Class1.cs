@@ -438,7 +438,6 @@ namespace CashReaper
         private readonly List<string> _marketEventBuffer = new List<string>(512);
         private long _marketEventSequence;
         private bool _marketEventCollectorFailed;
-        private bool _footprintCollectorLimitNotified;
         private readonly object _deltaRecoveryLock = new object();
         private DeltaRecoveryPath _deltaRecoveryCurrent;
         private DeltaRecoveryPath _deltaRecoveryPrevious;
@@ -665,6 +664,21 @@ namespace CashReaper
                 FlushMarketEventBufferLocked();
         }
 
+        // Keep each diagnostic stream bounded without silently discarding later Replay data.
+        // The bridge discovers every part through its CashReaper*-v1.csv filename filter.
+        private string GetDiagnosticPath(string stem)
+        {
+            var directory = Path.GetDirectoryName(GetStatisticsPath());
+            const long partLimit = 256L * 1024L * 1024L;
+            for (var part = 0; ; part++)
+            {
+                var name = part == 0 ? $"{stem}-v1.csv" : $"{stem}-part{part:D4}-v1.csv";
+                var path = Path.Combine(directory, name);
+                if (!File.Exists(path) || new FileInfo(path).Length < partLimit)
+                    return path;
+            }
+        }
+
         private void FlushMarketEventBufferLocked()
         {
             if (_marketEventBuffer.Count == 0)
@@ -672,17 +686,10 @@ namespace CashReaper
 
             try
             {
-                var path = Path.Combine(Path.GetDirectoryName(GetStatisticsPath()), "CashReaperMarketEvents-v1.csv");
                 lock (StatsFileLock)
                 {
+                    var path = GetDiagnosticPath("CashReaperMarketEvents");
                     var fileExists = File.Exists(path);
-                    if (fileExists && new FileInfo(path).Length >= 256L * 1024L * 1024L)
-                    {
-                        _marketEventCollectorFailed = true;
-                        _marketEventBuffer.Clear();
-                        ShowStrategyNotification($"{GetInstanceLabel()}: журнал тиков/стакана достиг 256 МБ; его запись остановлена. Остальная статистика собирается.");
-                        return;
-                    }
                     using (var writer = new StreamWriter(path, append: true))
                     {
                         if (!fileExists)
@@ -3127,19 +3134,10 @@ namespace CashReaper
             {
                 var signalKey = GetSignalKey(bar);
                 var candle = GetCandle(bar);
-                var path = Path.Combine(Path.GetDirectoryName(GetStatisticsPath()), "CashReaperFootprint-imbalance-v1.csv");
                 lock (StatsFileLock)
                 {
+                    var path = GetDiagnosticPath("CashReaperFootprint-imbalance");
                     var fileExists = File.Exists(path);
-                    if (fileExists && new FileInfo(path).Length >= 256L * 1024L * 1024L)
-                    {
-                        if (!_footprintCollectorLimitNotified)
-                        {
-                            _footprintCollectorLimitNotified = true;
-                            ShowStrategyNotification($"{GetInstanceLabel()}: журнал кластеров достиг 256 МБ; его запись остановлена. Остальная статистика собирается.");
-                        }
-                        return;
-                    }
                     using (var writer = new StreamWriter(path, append: true))
                     {
                         if (!fileExists)
