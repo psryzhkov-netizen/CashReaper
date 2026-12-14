@@ -1,0 +1,14 @@
+fixed tested 3496
+(37, 50) train 31 2.561 2.027 test 28 0.653 0.532
+(36, 50) train 33 2.519 1.944 test 28 0.671 0.545
+(38, 50) train 31 2.493 1.974 test 28 0.636 0.519
+(35, 36) train 40 2.909 1.851 test 34 0.812 0.712
+(35, 46) train 35 3.154 1.752 test 31 0.702 0.515
+best holdout among top 20 train 0.752
+candle tested 255
+(3, 1.25) train 68 1.305 1.072 test 53 0.844 0.682
+(1, 2.55) train 48 1.42 0.969 test 45 0.888 0.486
+(1, 0.8) train 88 1.13 1.027 test 75 0.992 0.73
+(2, 2.4) train 48 1.333 0.913 test 47 0.8 0.462
+(3, 1.2) train 74 1.155 0.969 test 54 0.937 0.748
+best holdout among top 20 train 0.965
