@@ -348,6 +348,7 @@ namespace CashReaper
         private readonly string _instanceId = Guid.NewGuid().ToString("N").Substring(0, 8);
         private readonly PaintbarsDataSeries _entrySignalBars =
             new PaintbarsDataSeries("CashReaperEntrySignalBars", "Entry signal bars") { IsHidden = true };
+        private int _lastPaintedSignalBar = -1;
 
         private int _lastProcessedSignalBar = -1;
         private int _lastExportedClosedBar = -1;
@@ -717,6 +718,8 @@ namespace CashReaper
 
             if (bar == 0)
             {
+                _lastPaintedSignalBar = -1;
+                _lastFinalizedMacdBar = -1;
                 _fastEma[bar] = candle.Close;
                 _slowEma[bar] = candle.Close;
                 _macd[bar] = 0;
@@ -732,6 +735,7 @@ namespace CashReaper
             _difference[bar] = _macd[bar] - _signal[bar];
 
             ExportClosedBars(bar);
+            PaintClosedSignalBars(bar);
 
             if (bar < 2)
                 return;
@@ -1124,6 +1128,45 @@ namespace CashReaper
             return _difference[signalBar] < 0 &&
                 _lastNegativeCrossBar >= 0 && _lastNegativeCrossBar <= signalBar &&
                 _lastNegativeCrossBar > _consumedNegativeCrossBar;
+        }
+
+        // Historical colors show filter-qualified signal candidates, not executed entries.
+        // Account/position state and MACD-cross consumption require a replay and must not
+        // be simulated here. In particular, this path never submits historical orders.
+        private void PaintClosedSignalBars(int bar)
+        {
+            var lastClosedBar = Math.Min(bar - 1, CurrentBar - 2);
+            if (lastClosedBar <= _lastPaintedSignalBar)
+                return;
+
+            FinalizeMacdThrough(lastClosedBar);
+            for (var i = Math.Max(1, _lastPaintedSignalBar + 1); i <= lastClosedBar; i++)
+            {
+                _lastPaintedSignalBar = i;
+                var previous = GetCandle(i - 1);
+                var current = GetCandle(i);
+                if (!BodyEngulfs(current, previous) ||
+                    !IsTradingDayAllowed(i) || !IsTradingTimeAllowed(i, false))
+                    continue;
+
+                OrderDirections direction;
+                if (IsBullish(current) && IsBearish(previous))
+                    direction = OrderDirections.Buy;
+                else if (IsBearish(current) && IsBullish(previous))
+                    direction = OrderDirections.Sell;
+                else
+                    continue;
+
+                if (!PassesMacdEntryFilter(direction, _difference[i]) ||
+                    !PassesEngulfingEdgeZeroFilter(i, direction, false) ||
+                    !PassesDeltaFilter(i, direction, false) ||
+                    !PassesAbsoluteDeltaFilter(i, direction, false) ||
+                    !PassesDeltaRecoveryFilter(i, direction, false) ||
+                    !PassesImbalanceFilter(i, direction, false))
+                    continue;
+
+                _entrySignalBars[i] = direction == OrderDirections.Buy ? Colors.LimeGreen : Colors.DodgerBlue;
+            }
         }
 
         private void CheckSignal(int bar)
@@ -2878,7 +2921,7 @@ namespace CashReaper
             }
         }
 
-        private bool PassesDeltaRecoveryFilter(int bar, OrderDirections direction)
+        private bool PassesDeltaRecoveryFilter(int bar, OrderDirections direction, bool logFailure = true)
         {
             if (!UseDeltaRecoveryFilter)
                 return true;
@@ -2934,12 +2977,13 @@ namespace CashReaper
                 MinimumIntrabarDeltaRecovery <= 1m && recovery.Value >= MinimumIntrabarDeltaRecovery)
                 return true;
 
-            RecordTradeEvent("entry_blocked_delta_recovery", bar, direction.ToString(), false,
-                $"status={status}; recovery={recovery}; threshold={MinimumIntrabarDeltaRecovery}; tick_volume={tickVolume}; candle_volume={candleVolume}; tick_delta={tickDelta}; candle_delta={candleDelta}", 0m);
+            if (logFailure)
+                RecordTradeEvent("entry_blocked_delta_recovery", bar, direction.ToString(), false,
+                    $"status={status}; recovery={recovery}; threshold={MinimumIntrabarDeltaRecovery}; tick_volume={tickVolume}; candle_volume={candleVolume}; tick_delta={tickDelta}; candle_delta={candleDelta}", 0m);
             return false;
         }
 
-        private bool PassesDeltaFilter(int bar, OrderDirections direction)
+        private bool PassesDeltaFilter(int bar, OrderDirections direction, bool logFailure = true)
         {
             if (!UseDeltaFilter)
                 return true;
@@ -2974,12 +3018,13 @@ namespace CashReaper
                 directionalPercent.Value > MinimumDirectionalDeltaPercent)
                 return true;
 
-            RecordTradeEvent("entry_blocked_delta", bar, direction.ToString(), false,
-                $"status={status}; directional_pct={directionalPercent}; threshold_pct={MinimumDirectionalDeltaPercent}; delta={delta}; volume={volume}", 0m);
+            if (logFailure)
+                RecordTradeEvent("entry_blocked_delta", bar, direction.ToString(), false,
+                    $"status={status}; directional_pct={directionalPercent}; threshold_pct={MinimumDirectionalDeltaPercent}; delta={delta}; volume={volume}", 0m);
             return false;
         }
 
-        private bool PassesAbsoluteDeltaFilter(int bar, OrderDirections direction)
+        private bool PassesAbsoluteDeltaFilter(int bar, OrderDirections direction, bool logFailure = true)
         {
             if (!UseAbsoluteDeltaFilter)
                 return true;
@@ -3005,12 +3050,13 @@ namespace CashReaper
                 (MaximumAbsoluteDirectionalDelta == 0m || directionalDelta <= MaximumAbsoluteDirectionalDelta))
                 return true;
 
-            RecordTradeEvent("entry_blocked_absolute_delta", bar, direction.ToString(), false,
-                $"status={status}; directional_delta={directionalDelta}; threshold={MinimumAbsoluteDirectionalDelta}; maximum={MaximumAbsoluteDirectionalDelta}", 0m);
+            if (logFailure)
+                RecordTradeEvent("entry_blocked_absolute_delta", bar, direction.ToString(), false,
+                    $"status={status}; directional_delta={directionalDelta}; threshold={MinimumAbsoluteDirectionalDelta}; maximum={MaximumAbsoluteDirectionalDelta}", 0m);
             return false;
         }
 
-        private bool PassesEngulfingEdgeZeroFilter(int bar, OrderDirections direction)
+        private bool PassesEngulfingEdgeZeroFilter(int bar, OrderDirections direction, bool logFailure = true)
         {
             if (!UseEngulfingEdgeZeroFilter)
                 return true;
@@ -3056,12 +3102,13 @@ namespace CashReaper
                 status = "read_error:" + ex.GetType().Name;
             }
 
-            RecordTradeEvent("entry_blocked_edge_zero", bar, direction.ToString(), false,
-                $"status={status}; edge_price={edgePrice}; bid={edgeBid}; ask={edgeAsk}", 0m);
+            if (logFailure)
+                RecordTradeEvent("entry_blocked_edge_zero", bar, direction.ToString(), false,
+                    $"status={status}; edge_price={edgePrice}; bid={edgeBid}; ask={edgeAsk}", 0m);
             return false;
         }
 
-        private bool PassesImbalanceFilter(int bar, OrderDirections direction)
+        private bool PassesImbalanceFilter(int bar, OrderDirections direction, bool logFailure = true)
         {
             if (!UseImbalanceFilter)
                 return true;
@@ -3084,8 +3131,9 @@ namespace CashReaper
                 directionalPercent.HasValue && directionalPercent.Value >= MinimumImbalancePercent)
                 return true;
 
-            RecordTradeEvent("entry_blocked_imbalance", bar, direction.ToString(), false,
-                $"status={status}; directional_pct={directionalPercent}; threshold_pct={MinimumImbalancePercent}", 0m);
+            if (logFailure)
+                RecordTradeEvent("entry_blocked_imbalance", bar, direction.ToString(), false,
+                    $"status={status}; directional_pct={directionalPercent}; threshold_pct={MinimumImbalancePercent}", 0m);
             return false;
         }
 
@@ -3563,7 +3611,7 @@ namespace CashReaper
             EmergencyFlattenPosition(GetAccountStopOutcome());
         }
 
-        private bool IsTradingTimeAllowed(int bar)
+        private bool IsTradingTimeAllowed(int bar, bool updateState = true)
         {
             if (UseSessionHours)
             {
@@ -3589,11 +3637,12 @@ namespace CashReaper
 
             if (!IsInsidePause(terminalTime.TimeOfDay, start, end))
             {
-                _tradingStoppedByTime = false;
+                if (updateState)
+                    _tradingStoppedByTime = false;
                 return true;
             }
 
-            if (!_tradingStoppedByTime || _lastTimeLimitNoticeDate.Date != terminalTime.Date)
+            if (updateState && (!_tradingStoppedByTime || _lastTimeLimitNoticeDate.Date != terminalTime.Date))
             {
                 _tradingStoppedByTime = true;
                 _lastTimeLimitNoticeDate = terminalTime.Date;
